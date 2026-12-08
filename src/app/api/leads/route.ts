@@ -63,7 +63,8 @@ export const POST = route(async (request) => {
     let assigneeId: string | null = input.assignedToId ?? null;
     if (!canAssign) assigneeId = user.id;
     else if (assigneeId && !(await isAssignableMember(tx, org.id, assigneeId))) throw new HttpError(400, 'That person cannot be assigned work.');
-    else if (!assigneeId) assigneeId = (await leastLoadedSalesRep(tx, org.id))?.id ?? null;
+    // No sales staff yet (e.g. a one-person company): the creator owns it.
+    else if (!assigneeId) assigneeId = (await leastLoadedSalesRep(tx, org.id))?.id ?? user.id;
 
     const created = await tx.lead.create({
       data: {

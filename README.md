@@ -21,7 +21,7 @@ Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · PostgreSQ
 
 ## Getting started
 
-Needs Node.js 20+ and PostgreSQL 14+ (or Docker).
+Needs Node.js 20+ and PostgreSQL 14+ (or Docker). The database must use UTF-8 encoding (the default almost everywhere; on Windows installs check with `\l` in psql).
 
 ```bash
 npm install
@@ -43,6 +43,7 @@ With Docker: `docker compose up --build` (Postgres, web and worker).
 | `npm run build` / `start` | Production build and server |
 | `npm run worker` | Background job runner (reminders, overdue sweeps) |
 | `npm test` | Unit tests |
+| `npm run smoke` | End-to-end checks against a running app (`SMOKE_URL`, default `http://localhost:3000`); use a test database |
 | `npm run typecheck` | TypeScript check |
 | `npm run db:migrate` | Create a new migration after editing `schema.prisma` |
 | `npm run db:deploy` | Apply migrations |

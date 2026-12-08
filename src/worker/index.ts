@@ -12,12 +12,16 @@ const POLL_MS = Number(process.env.WORKER_POLL_MS || 5000);
 const BATCH = 10;
 const STALE_LOCK_MS = 10 * 60_000;
 
+/**
+ * Prisma stores DateTime as UTC in "timestamp without time zone" columns, so compare against UTC
+ * explicitly: a bare now() would follow the database's TimeZone setting and fire jobs early or late.
+ */
 async function claimJobs(): Promise<Job[]> {
   return db.$queryRaw<Job[]>`
-    UPDATE "Job" SET "status" = 'RUNNING', "lockedAt" = now(), "attempts" = "attempts" + 1, "updatedAt" = now()
+    UPDATE "Job" SET "status" = 'RUNNING', "lockedAt" = (now() AT TIME ZONE 'UTC'), "attempts" = "attempts" + 1, "updatedAt" = (now() AT TIME ZONE 'UTC')
     WHERE "id" IN (
       SELECT "id" FROM "Job"
-      WHERE "status" = 'PENDING' AND "runAt" <= now()
+      WHERE "status" = 'PENDING' AND "runAt" <= (now() AT TIME ZONE 'UTC')
       ORDER BY "runAt"
       LIMIT ${BATCH}
       FOR UPDATE SKIP LOCKED
