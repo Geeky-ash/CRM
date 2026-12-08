@@ -2,7 +2,18 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE, verifySession } from '@/lib/session';
 
 /** Reachable without a session. Everything else needs a valid signed cookie. */
-const PUBLIC_PREFIXES = ['/login', '/api/auth/login', '/api/health', '/api/webhooks/', '/api/public/', '/chat'];
+const PUBLIC_PREFIXES = [
+  '/login',
+  '/signup',
+  '/invite/',
+  '/api/auth/login',
+  '/api/auth/signup',
+  '/api/invitations/accept',
+  '/api/health',
+  '/api/webhooks/',
+  '/api/public/',
+  '/chat',
+];
 
 function isPublic(pathname: string) {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p.endsWith('/') ? p : `${p}/`));

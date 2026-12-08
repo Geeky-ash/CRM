@@ -1,8 +1,14 @@
-// CRM data model.
+// Multi-company (multi-tenant) CRM data model.
+//
+// Tenancy:
+//   - Every business record carries `organizationId`. Code reads and writes through
+//     `tenantDb(orgId)` (src/lib/tenant-db.ts), which adds the organization to every query.
+//   - A person (`User`) is global: one login, possibly in several companies. What they may do
+//     in a company comes from their `Membership` there (role, designation, department).
 // Conventions:
-//   - Money is Decimal(14,2) in rupees. Never Float.
-//   - Calendar days are @db.Date; moments are DateTime (UTC, shown in Asia/Kolkata).
-//   - People are referenced by relation, not by copied names, so renames never go stale.
+//   - Money is Decimal(14,2) in the organization's currency. Never Float.
+//   - Calendar days are @db.Date; moments are DateTime (UTC, shown in the org's time zone).
+//   - People are referenced by id, not by copied names.
 //   - Schema changes go through `prisma migrate`, never `db push` in production.
 
 generator client {
@@ -16,14 +22,114 @@ datasource db {
 }
 
 // =============================================================
-// 1. USERS, ACCESS, AUDIT, SETTINGS
+// 1. ORGANIZATIONS, PEOPLE, ACCESS
 // =============================================================
+
+enum Industry {
+  AGENCY // IT / digital agencies
+  REAL_ESTATE
+  EDUCATION
+  GENERAL // services & trading SMBs
+}
+
+enum Plan {
+  TRIAL
+  STARTER
+  GROWTH
+  ENTERPRISE
+}
+
+enum TaxSystem {
+  GST_IN // India GST: CGST+SGST within a state, IGST across states
+  VAT
+  SALES_TAX
+  NONE
+}
+
+enum OrgStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model Organization {
+  id             String    @id @default(uuid())
+  name           String
+  slug           String    @unique
+  industry       Industry  @default(GENERAL)
+  plan           Plan      @default(TRIAL)
+  trialEndsAt    DateTime?
+  status         OrgStatus @default(ACTIVE)
+  // Locale & tax (India defaults; change per company)
+  country        String    @default("IN")
+  currency       String    @default("INR")
+  timezone       String    @default("Asia/Kolkata")
+  taxSystem      TaxSystem @default(GST_IN)
+  taxId          String? // GSTIN / VAT number
+  stateCode      String? // GST state code; decides CGST+SGST vs IGST
+  address        String?
+  phone          String?
+  email          String?
+  website        String?
+  // Branding
+  logoUrl        String?
+  brandColor     String    @default("#2952e3")
+  docPrefix      String    @default("") // optional company code before invoice/quotation numbers
+  // What this company calls things, e.g. { lead: { one: "Enquiry", many: "Enquiries" } }
+  terminology    Json      @default("{}")
+  enabledModules String[]
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  memberships      Membership[]
+  invitations      Invitation[]
+  departments      Department[]
+  auditLogs        AuditLog[]
+  settings         Setting[]
+  documentSeries   DocumentSeries[]
+  jobs             Job[]
+  notifications    Notification[]
+  attachments      Attachment[]
+  customFields     CustomFieldDef[]
+  pipelines        Pipeline[]
+  pipelineStages   PipelineStage[]
+  employeeProfiles EmployeeProfile[]
+  attendance       AttendanceLog[]
+  leaveRequests    LeaveRequest[]
+  breaks           BreakLog[]
+  metaAccounts     MetaAccount[]
+  campaigns        AdCampaign[]
+  leads            Lead[]
+  leadActivities   LeadActivity[]
+  followUps        FollowUp[]
+  salesTargets     SalesTarget[]
+  incentives       IncentiveRecord[]
+  clients          Client[]
+  requirementForms RequirementForm[]
+  projects         Project[]
+  milestones       Milestone[]
+  tasks            Task[]
+  channels         ChatChannel[]
+  channelMembers   ChannelMember[]
+  messages         Message[]
+  quotations       Quotation[]
+  invoices         Invoice[]
+  lineItems        LineItem[]
+  payments         Payment[]
+  parties          Party[]
+  catalogItems     CatalogItem[]
+  cashEntries      CashEntry[]
+  purchaseBills    PurchaseBill[]
+  purchaseItems    PurchaseBillItem[]
+  packages         ServicePackage[]
+  chatInquiries    ChatInquiry[]
+  waMessages       WhatsAppMessage[]
+}
 
 enum Role {
   ADMIN
   SALES
   PROJECT_MANAGER
-  DEVELOPER
+  DEVELOPER // delivery staff: developers, counsellors, site executives...
   HR
   FINANCE
   ADS_MANAGER
@@ -38,32 +144,27 @@ enum WorkStatus {
   OFFLINE
 }
 
+/// A person's login. Global across companies.
 model User {
-  id             String     @id @default(uuid())
-  email          String     @unique
-  passwordHash   String
-  name           String
-  role           Role
-  designation    String?
-  phone          String?
-  avatarUrl      String?
-  active         Boolean    @default(true)
-  // Bumped on password change, disable or role change: every existing session stops working.
-  tokenVersion   Int        @default(0)
-  workStatus     WorkStatus @default(OFFLINE)
-  workStatusNote String?
-  departmentId   String?
-  managerId      String?
-  lastLoginAt    DateTime?
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id              String    @id @default(uuid())
+  email           String    @unique
+  passwordHash    String
+  name            String
+  phone           String?
+  avatarUrl       String?
+  active          Boolean   @default(true)
+  // Bumped on password change or disable: every existing session stops working.
+  tokenVersion    Int       @default(0)
+  // Staff of the company selling this CRM (support, billing). Not a tenant role.
+  isPlatformAdmin Boolean   @default(false)
+  lastLoginAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  department      Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  manager         User?            @relation("Reports", fields: [managerId], references: [id], onDelete: SetNull)
-  reports         User[]           @relation("Reports")
-  employeeProfile EmployeeProfile?
-  clientAccount   Client?          @relation("ClientPortalUser")
-
+  memberships       Membership[]
+  managedMembers    Membership[]      @relation("MemberManager")
+  clientAccounts    Client[]          @relation("ClientPortalUser")
+  employeeProfiles  EmployeeProfile[]
   assignedLeads     Lead[]            @relation("LeadAssignee")
   leadActivities    LeadActivity[]
   followUps         FollowUp[]
@@ -80,52 +181,194 @@ model User {
   notifications     Notification[]
   auditLogs         AuditLog[]
   uploads           Attachment[]
+  invitationsSent   Invitation[]
+}
 
-  @@index([role])
-  @@index([departmentId])
+enum MembershipStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// A person's place in one company: their role and team there.
+model Membership {
+  id             String           @id @default(uuid())
+  organizationId String
+  userId         String
+  role           Role
+  designation    String?
+  departmentId   String?
+  managerId      String? // user id of their reporting manager
+  status         MembershipStatus @default(ACTIVE)
+  workStatus     WorkStatus       @default(OFFLINE)
+  workStatusNote String?
+  lastUsedAt     DateTime? // picks the default company at sign-in
+  createdAt      DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department   Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager      User?        @relation("MemberManager", fields: [managerId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@index([organizationId, role])
+}
+
+model Invitation {
+  id             String    @id @default(uuid())
+  organizationId String
+  email          String
+  role           Role
+  tokenHash      String    @unique // sha256 of the token sent in the link
+  invitedById    String?
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User?        @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, email])
 }
 
 model Department {
-  id        String   @id @default(uuid())
-  name      String   @unique
-  code      String   @unique
-  createdAt DateTime @default(now())
-  users     User[]
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      Membership[]
+
+  @@unique([organizationId, name])
 }
 
 model AuditLog {
-  id        String   @id @default(uuid())
-  actorId   String?
-  action    String // CREATE | UPDATE | DELETE | CONVERT | LOGIN | ...
-  entity    String // Lead | Project | Invoice | ...
-  entityId  String?
-  summary   String
-  before    Json?
-  after     Json?
-  ip        String?
-  createdAt DateTime @default(now())
+  id             String   @id @default(uuid())
+  organizationId String
+  actorId        String?
+  action         String // CREATE | UPDATE | DELETE | CONVERT | LOGIN | ...
+  entity         String
+  entityId       String?
+  summary        String
+  before         Json?
+  after          Json?
+  ip             String?
+  createdAt      DateTime @default(now())
 
-  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
-  @@index([entity, entityId])
-  @@index([createdAt])
+  @@index([organizationId, entity, entityId])
+  @@index([organizationId, createdAt])
 }
 
-/// Business rules an admin can change without a deploy (milestone split, shift start, leave quotas...).
+/// Business rules a company admin can change (milestone split, shift start, leave quotas...).
 model Setting {
-  key       String   @id
-  value     Json
-  updatedAt DateTime @updatedAt
+  organizationId String
+  key            String
+  value          Json
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, key])
 }
 
-/// Gap-free document numbers per series, e.g. key "INV/2026-27". Incremented atomically.
+/// Gap-free document numbers per company and series, e.g. key "INV/2026-27".
 model DocumentSeries {
-  key  String @id
-  next Int    @default(1)
+  organizationId String
+  key            String
+  next           Int    @default(1)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, key])
 }
 
 // =============================================================
-// 2. BACKGROUND JOBS & NOTIFICATIONS
+// 2. CONFIGURABLE PIPELINES & CUSTOM FIELDS
+// =============================================================
+
+enum StageKind {
+  OPEN
+  WON
+  LOST
+}
+
+model Pipeline {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  stages       PipelineStage[]
+  leads        Lead[]
+
+  @@index([organizationId])
+}
+
+model PipelineStage {
+  id             String    @id @default(uuid())
+  organizationId String
+  pipelineId     String
+  name           String
+  kind           StageKind @default(OPEN)
+  sortOrder      Int       @default(0)
+  probability    Int       @default(0) // % chance of winning, for forecasts
+  color          String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pipeline     Pipeline     @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  leads        Lead[]
+
+  @@index([pipelineId, sortOrder])
+}
+
+enum FieldEntity {
+  LEAD
+  CLIENT
+  PROJECT
+}
+
+enum FieldType {
+  TEXT
+  LONG_TEXT
+  NUMBER
+  MONEY
+  DATE
+  SELECT
+  MULTI_SELECT
+  CHECKBOX
+  PHONE
+  EMAIL
+  URL
+}
+
+/// Extra fields a company adds to leads/clients/projects. Values live in each record's `customFields` JSON.
+model CustomFieldDef {
+  id             String      @id @default(uuid())
+  organizationId String
+  entity         FieldEntity
+  key            String // stable key in the JSON, e.g. "property_type"
+  label          String
+  type           FieldType
+  options        String[] // for SELECT / MULTI_SELECT
+  required       Boolean     @default(false)
+  showInList     Boolean     @default(false)
+  sortOrder      Int         @default(0)
+  archived       Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, entity, key])
+}
+
+// =============================================================
+// 3. BACKGROUND JOBS, NOTIFICATIONS, FILES
 // =============================================================
 
 enum JobStatus {
@@ -136,21 +379,24 @@ enum JobStatus {
   CANCELLED
 }
 
-/// Durable job queue in Postgres. Workers claim rows with FOR UPDATE SKIP LOCKED,
-/// so any number of app/worker instances can run safely. Reminders are jobs.
+/// Durable job queue. Workers claim rows with FOR UPDATE SKIP LOCKED.
+/// `organizationId` is null for platform-wide jobs (e.g. recurring sweeps).
 model Job {
-  id          String    @id @default(uuid())
-  type        String // e.g. followup.reminder | invoice.reminder | task.overdue
-  payload     Json      @default("{}")
-  runAt       DateTime  @default(now())
-  status      JobStatus @default(PENDING)
-  attempts    Int       @default(0)
-  maxAttempts Int       @default(5)
-  lastError   String?
-  lockedAt    DateTime?
-  dedupeKey   String?   @unique // lets callers replace/cancel a scheduled reminder
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id             String    @id @default(uuid())
+  organizationId String?
+  type           String
+  payload        Json      @default("{}")
+  runAt          DateTime  @default(now())
+  status         JobStatus @default(PENDING)
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(5)
+  lastError      String?
+  lockedAt       DateTime?
+  dedupeKey      String?   @unique
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([status, runAt])
 }
@@ -163,44 +409,49 @@ enum NotificationType {
 }
 
 model Notification {
-  id        String           @id @default(uuid())
-  userId    String
-  type      NotificationType @default(INFO)
-  title     String
-  body      String
-  link      String? // app path, e.g. /leads/abc
-  readAt    DateTime?
-  createdAt DateTime         @default(now())
+  id             String           @id @default(uuid())
+  organizationId String
+  userId         String
+  type           NotificationType @default(INFO)
+  title          String
+  body           String
+  link           String?
+  readAt         DateTime?
+  createdAt      DateTime         @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId, readAt])
+  @@index([organizationId, userId, readAt])
 }
 
 model Attachment {
-  id           String   @id @default(uuid())
-  storageKey   String   @unique
-  fileName     String
-  mimeType     String
-  sizeBytes    Int
-  uploadedById String?
-  createdAt    DateTime @default(now())
-
-  uploadedBy        User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
-  requirementForm   RequirementForm? @relation(fields: [requirementFormId], references: [id], onDelete: SetNull)
+  id                String   @id @default(uuid())
+  organizationId    String
+  storageKey        String   @unique
+  fileName          String
+  mimeType          String
+  sizeBytes         Int
+  uploadedById      String?
   requirementFormId String?
-  message           Message?         @relation(fields: [messageId], references: [id], onDelete: SetNull)
   messageId         String?
+  createdAt         DateTime @default(now())
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy      User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  requirementForm RequirementForm? @relation(fields: [requirementFormId], references: [id], onDelete: SetNull)
+  message         Message?         @relation(fields: [messageId], references: [id], onDelete: SetNull)
 }
 
 // =============================================================
-// 3. HR & ATTENDANCE
+// 4. HR & ATTENDANCE
 // =============================================================
 
 model EmployeeProfile {
   id                     String   @id @default(uuid())
-  userId                 String   @unique
-  employeeCode           String?  @unique
+  organizationId         String
+  userId                 String
+  employeeCode           String?
   pan                    String?
   joinDate               DateTime @db.Date
   casualLeaveQuota       Decimal  @default(12) @db.Decimal(5, 1)
@@ -210,7 +461,11 @@ model EmployeeProfile {
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@unique([organizationId, employeeCode])
 }
 
 enum AttendanceException {
@@ -222,20 +477,22 @@ enum AttendanceException {
 }
 
 model AttendanceLog {
-  id            String              @id @default(uuid())
-  userId        String
-  date          DateTime            @db.Date
-  checkIn       DateTime
-  checkOut      DateTime?
-  workedMinutes Int                 @default(0)
-  exception     AttendanceException @default(ON_TIME)
-  ip            String?
-  createdAt     DateTime            @default(now())
+  id             String              @id @default(uuid())
+  organizationId String
+  userId         String
+  date           DateTime            @db.Date
+  checkIn        DateTime
+  checkOut       DateTime?
+  workedMinutes  Int                 @default(0)
+  exception      AttendanceException @default(ON_TIME)
+  ip             String?
+  createdAt      DateTime            @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, date])
-  @@index([date])
+  @@unique([organizationId, userId, date])
+  @@index([organizationId, date])
 }
 
 enum LeaveType {
@@ -243,7 +500,7 @@ enum LeaveType {
   SICK
   EARNED
   UNPAID
-  PERMISSION // short-duration permission, measured in hours
+  PERMISSION // short-duration permission, in hours
 }
 
 enum ApprovalStatus {
@@ -254,78 +511,82 @@ enum ApprovalStatus {
 }
 
 model LeaveRequest {
-  id            String         @id @default(uuid())
-  userId        String
-  type          LeaveType
-  startDate     DateTime       @db.Date
-  endDate       DateTime       @db.Date
-  days          Decimal        @default(0) @db.Decimal(5, 1)
-  hours         Decimal?       @db.Decimal(4, 1) // PERMISSION only
-  reason        String
-  status        ApprovalStatus @default(PENDING)
-  reviewerId    String?
-  reviewComment String?
-  reviewedAt    DateTime?
-  createdAt     DateTime       @default(now())
+  id             String         @id @default(uuid())
+  organizationId String
+  userId         String
+  type           LeaveType
+  startDate      DateTime       @db.Date
+  endDate        DateTime       @db.Date
+  days           Decimal        @default(0) @db.Decimal(5, 1)
+  hours          Decimal?       @db.Decimal(4, 1)
+  reason         String
+  status         ApprovalStatus @default(PENDING)
+  reviewerId     String?
+  reviewComment  String?
+  reviewedAt     DateTime?
+  createdAt      DateTime       @default(now())
 
-  user     User  @relation("LeaveApplicant", fields: [userId], references: [id], onDelete: Cascade)
-  reviewer User? @relation("LeaveReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation("LeaveApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer     User?        @relation("LeaveReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
 
-  @@index([userId, status])
+  @@index([organizationId, userId, status])
 }
 
 model BreakLog {
-  id        String     @id @default(uuid())
-  userId    String
-  status    WorkStatus
-  startedAt DateTime   @default(now())
-  endedAt   DateTime?
+  id             String     @id @default(uuid())
+  organizationId String
+  userId         String
+  status         WorkStatus
+  startedAt      DateTime   @default(now())
+  endedAt        DateTime?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId, startedAt])
+  @@index([organizationId, userId, startedAt])
 }
 
 // =============================================================
-// 4. MARKETING, LEADS & SALES
+// 5. MARKETING, LEADS & SALES
 // =============================================================
 
 model MetaAccount {
-  id             String       @id @default(uuid())
+  id             String    @id @default(uuid())
+  organizationId String
   name           String
-  adAccountId    String       @unique
+  adAccountId    String
+  pageId         String? // incoming lead webhooks are routed to the company by page id
   tokenExpiresAt DateTime?
-  status         String       @default("CONNECTED") // CONNECTED | EXPIRED | ERROR
+  status         String    @default("CONNECTED")
   lastSyncedAt   DateTime?
   lastSyncError  String?
-  campaigns      AdCampaign[]
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaigns    AdCampaign[]
+
+  @@unique([organizationId, adAccountId])
+  @@index([pageId])
 }
 
 model AdCampaign {
-  id            String    @id @default(uuid())
-  metaAccountId String?
-  externalId    String?   @unique // Meta campaign id
-  name          String
-  status        String    @default("ACTIVE")
-  spend         Decimal   @default(0) @db.Decimal(14, 2)
-  dailyBudget   Decimal   @default(0) @db.Decimal(14, 2)
-  impressions   Int       @default(0)
-  clicks        Int       @default(0)
-  syncedAt      DateTime?
+  id             String    @id @default(uuid())
+  organizationId String
+  metaAccountId  String?
+  externalId     String?
+  name           String
+  status         String    @default("ACTIVE")
+  spend          Decimal   @default(0) @db.Decimal(14, 2)
+  dailyBudget    Decimal   @default(0) @db.Decimal(14, 2)
+  impressions    Int       @default(0)
+  clicks         Int       @default(0)
+  syncedAt       DateTime?
 
-  metaAccount MetaAccount? @relation(fields: [metaAccountId], references: [id], onDelete: SetNull)
-  leads       Lead[]
-}
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  metaAccount  MetaAccount? @relation(fields: [metaAccountId], references: [id], onDelete: SetNull)
+  leads        Lead[]
 
-enum LeadStage {
-  NEW
-  CONTACTED
-  FOLLOW_UP
-  REQUIREMENTS
-  QUOTATION_SENT
-  NEGOTIATION
-  WON
-  LOST
+  @@unique([organizationId, externalId])
 }
 
 enum LeadSource {
@@ -336,6 +597,9 @@ enum LeadSource {
   WEBSITE_CHAT
   WEBSITE_FORM
   REFERRAL
+  WALK_IN
+  PHONE_CALL
+  PORTAL // property portals, education marketplaces...
   OTHER
 }
 
@@ -349,19 +613,22 @@ enum LeadQuality {
 
 model Lead {
   id               String      @id @default(uuid())
+  organizationId   String
+  pipelineId       String
+  stageId          String
   name             String
   company          String?
   email            String?
   phone            String?
   source           LeadSource  @default(MANUAL)
-  externalId       String?     @unique // Meta leadgen_id etc., for de-duplication
+  externalId       String? // Meta leadgen_id etc., for de-duplication
   campaignId       String?
   requirements     String?
   dealValue        Decimal     @default(0) @db.Decimal(14, 2)
-  stage            LeadStage   @default(NEW)
   quality          LeadQuality @default(UNRATED)
   lostReason       String?
   assignedToId     String?
+  customFields     Json        @default("{}")
   wonAt            DateTime?
   // WhatsApp conversation state
   waId             String?
@@ -374,20 +641,24 @@ model Lead {
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
-  assignedTo  User?             @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  campaign    AdCampaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  client      Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  project     Project?          @relation("ProjectFromLead", fields: [projectId], references: [id], onDelete: SetNull)
-  activities  LeadActivity[]
-  followUps   FollowUp[]
-  quotations  Quotation[]
-  waMessages  WhatsAppMessage[]
-  chatInquiry ChatInquiry?
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pipeline     Pipeline          @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
+  stage        PipelineStage     @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  assignedTo   User?             @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  campaign     AdCampaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  client       Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project      Project?          @relation("ProjectFromLead", fields: [projectId], references: [id], onDelete: SetNull)
+  activities   LeadActivity[]
+  followUps    FollowUp[]
+  quotations   Quotation[]
+  waMessages   WhatsAppMessage[]
+  chatInquiry  ChatInquiry?
 
-  @@index([stage])
-  @@index([assignedToId, stage])
-  @@index([email])
-  @@index([phone])
+  @@unique([organizationId, externalId])
+  @@index([organizationId, stageId])
+  @@index([organizationId, assignedToId])
+  @@index([organizationId, email])
+  @@index([organizationId, phone])
   @@index([waId])
 }
 
@@ -396,21 +667,24 @@ enum ActivityType {
   CALL
   EMAIL
   MEETING
+  SITE_VISIT
   STAGE_CHANGE
   ASSIGNMENT
   SYSTEM
 }
 
 model LeadActivity {
-  id        String       @id @default(uuid())
-  leadId    String
-  authorId  String?
-  type      ActivityType @default(NOTE)
-  content   String
-  createdAt DateTime     @default(now())
+  id             String       @id @default(uuid())
+  organizationId String
+  leadId         String
+  authorId       String?
+  type           ActivityType @default(NOTE)
+  content        String
+  createdAt      DateTime     @default(now())
 
-  lead   Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  author       User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([leadId, createdAt])
 }
@@ -422,20 +696,22 @@ enum FollowUpStatus {
 }
 
 model FollowUp {
-  id           String         @id @default(uuid())
-  leadId       String
-  assignedToId String?
-  dueAt        DateTime
-  notes        String?
-  status       FollowUpStatus @default(PENDING)
-  completedAt  DateTime?
-  createdAt    DateTime       @default(now())
+  id             String         @id @default(uuid())
+  organizationId String
+  leadId         String
+  assignedToId   String?
+  dueAt          DateTime
+  notes          String?
+  status         FollowUpStatus @default(PENDING)
+  completedAt    DateTime?
+  createdAt      DateTime       @default(now())
 
-  lead       Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  assignedTo User? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedTo   User?        @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
 
-  @@index([status, dueAt])
-  @@index([assignedToId, status])
+  @@index([organizationId, status, dueAt])
+  @@index([organizationId, assignedToId, status])
 }
 
 enum PeriodType {
@@ -445,20 +721,22 @@ enum PeriodType {
 }
 
 model SalesTarget {
-  id            String     @id @default(uuid())
-  userId        String
-  periodType    PeriodType
-  periodStart   DateTime   @db.Date
-  periodEnd     DateTime   @db.Date // exclusive
-  targetAmount  Decimal    @db.Decimal(14, 2)
-  targetDeals   Int        @default(0)
-  incentiveRate Decimal    @default(0) @db.Decimal(5, 2) // percent
-  setById       String?
-  createdAt     DateTime   @default(now())
+  id             String     @id @default(uuid())
+  organizationId String
+  userId         String
+  periodType     PeriodType
+  periodStart    DateTime   @db.Date
+  periodEnd      DateTime   @db.Date // exclusive
+  targetAmount   Decimal    @db.Decimal(14, 2)
+  targetDeals    Int        @default(0)
+  incentiveRate  Decimal    @default(0) @db.Decimal(5, 2)
+  setById        String?
+  createdAt      DateTime   @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, periodType, periodStart])
+  @@unique([organizationId, userId, periodType, periodStart])
 }
 
 enum IncentiveStatus {
@@ -468,68 +746,80 @@ enum IncentiveStatus {
 }
 
 model IncentiveRecord {
-  id          String          @id @default(uuid())
-  userId      String
-  leadId      String?
-  dealAmount  Decimal         @db.Decimal(14, 2)
-  ratePercent Decimal         @db.Decimal(5, 2)
-  amount      Decimal         @db.Decimal(14, 2)
-  status      IncentiveStatus @default(PENDING)
-  periodLabel String // e.g. 2026-12
-  createdAt   DateTime        @default(now())
+  id             String          @id @default(uuid())
+  organizationId String
+  userId         String
+  leadId         String?
+  dealAmount     Decimal         @db.Decimal(14, 2)
+  ratePercent    Decimal         @db.Decimal(5, 2)
+  amount         Decimal         @db.Decimal(14, 2)
+  status         IncentiveStatus @default(PENDING)
+  periodLabel    String
+  createdAt      DateTime        @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId, status])
+  @@index([organizationId, userId, status])
 }
 
 // =============================================================
-// 5. CLIENTS, REQUIREMENTS, PROJECTS & TASKS
+// 6. CLIENTS, REQUIREMENTS, PROJECTS & TASKS
+//    (labels come from org terminology: Client may be "Buyer"/"Student",
+//     Project may be "Booking"/"Enrolment"/"Order")
 // =============================================================
 
 model Client {
   id                String    @id @default(uuid())
+  organizationId    String
   companyName       String
   contactName       String
-  email             String    @unique
+  email             String?
   phone             String?
-  gstin             String?
-  stateCode         String? // 2-digit GST state code; decides CGST+SGST vs IGST
+  taxId             String? // GSTIN / VAT no.
+  stateCode         String?
   billingAddress    String?
   industry          String?
   accountManagerId  String?
-  portalUserId      String?   @unique
+  portalUserId      String?
   domainName        String?
   domainRenewalDate DateTime? @db.Date
+  customFields      Json      @default("{}")
   notes             String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   portalUser       User?             @relation("ClientPortalUser", fields: [portalUserId], references: [id], onDelete: SetNull)
   leads            Lead[]
   projects         Project[]
   quotations       Quotation[]
   invoices         Invoice[]
   requirementForms RequirementForm[]
+
+  @@unique([organizationId, email])
+  @@unique([organizationId, portalUserId])
 }
 
 model RequirementForm {
-  id           String         @id @default(uuid())
-  clientId     String
-  projectId    String?
-  scopeSummary String
-  deliverables String?
-  techStack    String[]
-  budget       Decimal?       @db.Decimal(14, 2)
-  targetDate   DateTime?      @db.Date
-  revision     Int            @default(1)
-  status       ApprovalStatus @default(PENDING)
-  approvedAt   DateTime?
-  createdAt    DateTime       @default(now())
+  id             String         @id @default(uuid())
+  organizationId String
+  clientId       String
+  projectId      String?
+  scopeSummary   String
+  deliverables   String?
+  techStack      String[]
+  budget         Decimal?       @db.Decimal(14, 2)
+  targetDate     DateTime?      @db.Date
+  revision       Int            @default(1)
+  status         ApprovalStatus @default(PENDING)
+  approvedAt     DateTime?
+  createdAt      DateTime       @default(now())
 
-  client      Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  project     Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  attachments Attachment[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  attachments  Attachment[]
 
   @@index([clientId])
 }
@@ -552,6 +842,7 @@ enum ProjectHealth {
 
 model Project {
   id             String        @id @default(uuid())
+  organizationId String
   clientId       String
   managerId      String?
   title          String
@@ -564,9 +855,11 @@ model Project {
   targetDate     DateTime?     @db.Date
   completedAt    DateTime?
   finalInvoiceId String?       @unique // set once: guards against duplicate final billing
+  customFields   Json          @default("{}")
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   client           Client            @relation(fields: [clientId], references: [id], onDelete: Restrict)
   manager          User?             @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
   sourceLead       Lead?             @relation("ProjectFromLead")
@@ -576,8 +869,8 @@ model Project {
   channels         ChatChannel[]
   requirementForms RequirementForm[]
 
-  @@index([clientId])
-  @@index([status])
+  @@index([organizationId, clientId])
+  @@index([organizationId, status])
 }
 
 enum MilestoneStatus {
@@ -589,18 +882,21 @@ enum MilestoneStatus {
   PAID
 }
 
+/// Delivery phase or payment instalment (real-estate payment plan, course fee instalment).
 model Milestone {
-  id         String          @id @default(uuid())
-  projectId  String
-  title      String
-  amount     Decimal         @default(0) @db.Decimal(14, 2)
-  dueDate    DateTime?       @db.Date
-  status     MilestoneStatus @default(PENDING)
-  sortOrder  Int             @default(0)
-  approvedAt DateTime?
-  createdAt  DateTime        @default(now())
+  id             String          @id @default(uuid())
+  organizationId String
+  projectId      String
+  title          String
+  amount         Decimal         @default(0) @db.Decimal(14, 2)
+  dueDate        DateTime?       @db.Date
+  status         MilestoneStatus @default(PENDING)
+  sortOrder      Int             @default(0)
+  approvedAt     DateTime?
+  createdAt      DateTime        @default(now())
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
 }
@@ -621,6 +917,7 @@ enum Priority {
 
 model Task {
   id             String     @id @default(uuid())
+  organizationId String
   projectId      String
   title          String
   description    String?
@@ -634,81 +931,83 @@ model Task {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
-  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  assignedTo User?   @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignedTo   User?        @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
 
-  @@index([projectId, status])
-  @@index([assignedToId, status])
+  @@index([organizationId, projectId, status])
+  @@index([organizationId, assignedToId, status])
+  @@index([organizationId, status, dueDate])
 }
 
 // =============================================================
-// 6. CHAT (INTERNAL vs CLIENT-VISIBLE)
+// 7. CHAT (INTERNAL vs CLIENT-VISIBLE)
 // =============================================================
 
 enum ChannelKind {
-  TEAM // company-wide or department group, staff only
-  PROJECT_INTERNAL // project team, staff only
-  PROJECT_CLIENT // project room the client can see
-  DIRECT // two people
+  TEAM
+  PROJECT_INTERNAL
+  PROJECT_CLIENT
+  DIRECT
 }
 
 model ChatChannel {
-  id        String      @id @default(uuid())
-  kind      ChannelKind
-  name      String
-  projectId String?
-  createdAt DateTime    @default(now())
+  id             String      @id @default(uuid())
+  organizationId String
+  kind           ChannelKind
+  name           String
+  projectId      String?
+  createdAt      DateTime    @default(now())
 
-  project  Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  members  ChannelMember[]
-  messages Message[]
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  members      ChannelMember[]
+  messages     Message[]
 
-  @@index([projectId])
+  @@index([organizationId, projectId])
 }
 
-/// Explicit membership: access checks are a simple lookup, not role inference.
 model ChannelMember {
-  channelId  String
-  userId     String
-  lastReadAt DateTime @default(now())
-  joinedAt   DateTime @default(now())
+  organizationId String
+  channelId      String
+  userId         String
+  lastReadAt     DateTime @default(now())
+  joinedAt       DateTime @default(now())
 
-  channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  channel      ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([channelId, userId])
-  @@index([userId])
+  @@index([organizationId, userId])
 }
 
 model Message {
-  id        String    @id @default(uuid())
-  channelId String
-  senderId  String?
-  parentId  String? // thread replies
-  content   String
-  mentions  String[] // user ids
-  reactions Json? // { "👍": [userId, ...] }
-  editedAt  DateTime?
-  deletedAt DateTime?
-  createdAt DateTime  @default(now())
+  id             String    @id @default(uuid())
+  organizationId String
+  channelId      String
+  senderId       String?
+  parentId       String?
+  content        String
+  mentions       String[]
+  reactions      Json?
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
 
-  channel     ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  sender      User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
-  attachments Attachment[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  channel      ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  sender       User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  attachments  Attachment[]
 
   @@index([channelId, createdAt])
   @@index([parentId])
 }
 
 // =============================================================
-// 7. FINANCE: QUOTATIONS, INVOICES, PAYMENTS (GST)
+// 8. FINANCE: QUOTATIONS, INVOICES, PAYMENTS
+//    Tax is stored as a breakdown so GST (CGST/SGST/IGST), VAT or sales tax all fit.
 // =============================================================
-
-enum GstMode {
-  INTRA_STATE // CGST + SGST
-  INTER_STATE // IGST
-  EXEMPT
-}
 
 enum QuotationStatus {
   DRAFT
@@ -720,26 +1019,31 @@ enum QuotationStatus {
 }
 
 model Quotation {
-  id         String          @id @default(uuid())
-  number     String          @unique
-  leadId     String?
-  clientId   String?
-  issueDate  DateTime        @db.Date
-  validUntil DateTime        @db.Date
-  gstMode    GstMode         @default(INTRA_STATE)
-  subtotal   Decimal         @db.Decimal(14, 2)
-  discount   Decimal         @default(0) @db.Decimal(14, 2)
-  taxTotal   Decimal         @db.Decimal(14, 2)
-  total      Decimal         @db.Decimal(14, 2)
-  status     QuotationStatus @default(DRAFT)
-  notes      String?
-  createdAt  DateTime        @default(now())
-  updatedAt  DateTime        @updatedAt
+  id             String          @id @default(uuid())
+  organizationId String
+  number         String
+  leadId         String?
+  clientId       String?
+  issueDate      DateTime        @db.Date
+  validUntil     DateTime        @db.Date
+  currency       String          @default("INR")
+  subtotal       Decimal         @db.Decimal(14, 2)
+  discount       Decimal         @default(0) @db.Decimal(14, 2)
+  taxTotal       Decimal         @db.Decimal(14, 2)
+  taxBreakdown   Json            @default("[]") // [{ name: "CGST", rate: 9, amount: "900.00" }]
+  total          Decimal         @db.Decimal(14, 2)
+  status         QuotationStatus @default(DRAFT)
+  notes          String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
-  lead     Lead?      @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  client   Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  items    LineItem[]
-  invoices Invoice[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  items        LineItem[]
+  invoices     Invoice[]
+
+  @@unique([organizationId, number])
 }
 
 enum BillingType {
@@ -759,57 +1063,61 @@ enum InvoiceStatus {
 }
 
 model Invoice {
-  id            String        @id @default(uuid())
-  number        String        @unique
-  clientId      String
-  projectId     String?
-  quotationId   String?
-  milestoneId   String?
-  billingType   BillingType   @default(STANDARD)
-  issueDate     DateTime      @db.Date
-  dueDate       DateTime      @db.Date
-  gstMode       GstMode       @default(INTRA_STATE)
-  subtotal      Decimal       @db.Decimal(14, 2)
-  discount      Decimal       @default(0) @db.Decimal(14, 2)
-  cgst          Decimal       @default(0) @db.Decimal(14, 2)
-  sgst          Decimal       @default(0) @db.Decimal(14, 2)
-  igst          Decimal       @default(0) @db.Decimal(14, 2)
-  total         Decimal       @db.Decimal(14, 2)
-  amountPaid    Decimal       @default(0) @db.Decimal(14, 2)
-  status        InvoiceStatus @default(DRAFT)
+  id             String        @id @default(uuid())
+  organizationId String
+  number         String
+  clientId       String
+  projectId      String?
+  quotationId    String?
+  milestoneId    String?
+  billingType    BillingType   @default(STANDARD)
+  issueDate      DateTime      @db.Date
+  dueDate        DateTime      @db.Date
+  currency       String        @default("INR")
+  subtotal       Decimal       @db.Decimal(14, 2)
+  discount       Decimal       @default(0) @db.Decimal(14, 2)
+  taxTotal       Decimal       @db.Decimal(14, 2)
+  taxBreakdown   Json          @default("[]")
+  total          Decimal       @db.Decimal(14, 2)
+  amountPaid     Decimal       @default(0) @db.Decimal(14, 2)
+  status         InvoiceStatus @default(DRAFT)
   // Snapshot of the bill-to details at issue time (legal document; must not change later)
-  billToName    String
-  billToGstin   String?
-  billToAddress String?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  billToName     String
+  billToTaxId    String?
+  billToAddress  String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
-  client    Client     @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  project   Project?   @relation("ProjectInvoices", fields: [projectId], references: [id], onDelete: SetNull)
-  quotation Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
-  items     LineItem[]
-  payments  Payment[]
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  project      Project?     @relation("ProjectInvoices", fields: [projectId], references: [id], onDelete: SetNull)
+  quotation    Quotation?   @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  items        LineItem[]
+  payments     Payment[]
 
-  @@index([clientId])
-  @@index([status, dueDate])
+  @@unique([organizationId, number])
+  @@index([organizationId, clientId])
+  @@index([organizationId, status, dueDate])
 }
 
 model LineItem {
-  id            String  @id @default(uuid())
-  invoiceId     String?
-  quotationId   String?
-  catalogItemId String?
-  description   String
-  hsnSac        String  @default("998314")
-  quantity      Decimal @default(1) @db.Decimal(10, 2)
-  unitPrice     Decimal @db.Decimal(14, 2)
-  gstRate       Decimal @default(18) @db.Decimal(5, 2)
-  amount        Decimal @db.Decimal(14, 2) // quantity * unitPrice, before tax
-  sortOrder     Int     @default(0)
+  id             String  @id @default(uuid())
+  organizationId String
+  invoiceId      String?
+  quotationId    String?
+  catalogItemId  String?
+  description    String
+  taxCode        String? // HSN/SAC in India
+  quantity       Decimal @default(1) @db.Decimal(10, 2)
+  unitPrice      Decimal @db.Decimal(14, 2)
+  taxRate        Decimal @default(0) @db.Decimal(5, 2)
+  amount         Decimal @db.Decimal(14, 2) // quantity * unitPrice, before tax
+  sortOrder      Int     @default(0)
 
-  invoice     Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  quotation   Quotation?   @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  catalogItem CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoice      Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  quotation    Quotation?   @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  catalogItem  CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
 
   @@index([invoiceId])
   @@index([quotationId])
@@ -821,21 +1129,25 @@ enum PaymentMethod {
   CARD
   CHEQUE
   CASH
+  OTHER
 }
 
 model Payment {
-  id           String        @id @default(uuid())
-  invoiceId    String
-  receiptNo    String        @unique
-  amount       Decimal       @db.Decimal(14, 2)
-  paidOn       DateTime      @db.Date
-  method       PaymentMethod
-  reference    String?
-  recordedById String?
-  createdAt    DateTime      @default(now())
+  id             String        @id @default(uuid())
+  organizationId String
+  invoiceId      String
+  receiptNo      String
+  amount         Decimal       @db.Decimal(14, 2)
+  paidOn         DateTime      @db.Date
+  method         PaymentMethod
+  reference      String?
+  recordedById   String?
+  createdAt      DateTime      @default(now())
 
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
+  @@unique([organizationId, receiptNo])
   @@index([invoiceId])
 }
 
@@ -848,34 +1160,40 @@ enum PartyType {
 
 model Party {
   id             String    @id @default(uuid())
+  organizationId String
   name           String
   type           PartyType
   phone          String?
   email          String?
-  gstin          String?
+  taxId          String?
   address        String?
   openingBalance Decimal   @default(0) @db.Decimal(14, 2)
   createdAt      DateTime  @default(now())
 
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   purchaseBills PurchaseBill[]
   cashEntries   CashEntry[]
 
-  @@index([type])
+  @@index([organizationId, type])
 }
 
 model CatalogItem {
-  id           String   @id @default(uuid())
-  name         String   @unique
-  hsnSac       String   @default("998314")
-  unit         String   @default("Nos")
-  unitPrice    Decimal  @db.Decimal(14, 2)
-  gstRate      Decimal  @default(18) @db.Decimal(5, 2)
-  trackStock   Boolean  @default(false)
-  openingStock Decimal  @default(0) @db.Decimal(12, 2)
-  createdAt    DateTime @default(now())
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  taxCode        String?
+  unit           String   @default("Nos")
+  unitPrice      Decimal  @db.Decimal(14, 2)
+  taxRate        Decimal  @default(0) @db.Decimal(5, 2)
+  trackStock     Boolean  @default(false)
+  openingStock   Decimal  @default(0) @db.Decimal(12, 2)
+  createdAt      DateTime @default(now())
 
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   lineItems     LineItem[]
   purchaseItems PurchaseBillItem[]
+
+  @@unique([organizationId, name])
 }
 
 enum CashEntryType {
@@ -886,79 +1204,91 @@ enum CashEntryType {
 }
 
 model CashEntry {
-  id           String        @id @default(uuid())
-  date         DateTime      @db.Date
-  type         CashEntryType
-  category     String
-  amount       Decimal       @db.Decimal(14, 2)
-  method       PaymentMethod @default(UPI)
-  partyId      String?
-  description  String
-  reference    String?
-  recordedById String?
-  createdAt    DateTime      @default(now())
+  id             String        @id @default(uuid())
+  organizationId String
+  date           DateTime      @db.Date
+  type           CashEntryType
+  category       String
+  amount         Decimal       @db.Decimal(14, 2)
+  method         PaymentMethod @default(UPI)
+  partyId        String?
+  description    String
+  reference      String?
+  recordedById   String?
+  createdAt      DateTime      @default(now())
 
-  party Party? @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  party        Party?       @relation(fields: [partyId], references: [id], onDelete: SetNull)
 
-  @@index([date])
-  @@index([type, category])
+  @@index([organizationId, date])
+  @@index([organizationId, type, category])
 }
 
 model PurchaseBill {
-  id         String   @id @default(uuid())
-  billNumber String
-  partyId    String
-  billDate   DateTime @db.Date
-  gstMode    GstMode  @default(INTRA_STATE)
-  subtotal   Decimal  @db.Decimal(14, 2)
-  taxTotal   Decimal  @db.Decimal(14, 2)
-  total      Decimal  @db.Decimal(14, 2)
-  amountPaid Decimal  @default(0) @db.Decimal(14, 2)
-  notes      String?
-  createdAt  DateTime @default(now())
+  id             String   @id @default(uuid())
+  organizationId String
+  billNumber     String
+  partyId        String
+  billDate       DateTime @db.Date
+  subtotal       Decimal  @db.Decimal(14, 2)
+  taxTotal       Decimal  @db.Decimal(14, 2)
+  taxBreakdown   Json     @default("[]")
+  total          Decimal  @db.Decimal(14, 2)
+  amountPaid     Decimal  @default(0) @db.Decimal(14, 2)
+  notes          String?
+  createdAt      DateTime @default(now())
 
-  party Party              @relation(fields: [partyId], references: [id], onDelete: Restrict)
-  items PurchaseBillItem[]
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  party        Party              @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  items        PurchaseBillItem[]
 
   @@unique([partyId, billNumber])
-  @@index([billDate])
+  @@index([organizationId, billDate])
 }
 
 model PurchaseBillItem {
-  id            String  @id @default(uuid())
-  billId        String
-  catalogItemId String?
-  description   String
-  quantity      Decimal @db.Decimal(10, 2)
-  unitPrice     Decimal @db.Decimal(14, 2)
-  gstRate       Decimal @default(18) @db.Decimal(5, 2)
-  amount        Decimal @db.Decimal(14, 2)
+  id             String  @id @default(uuid())
+  organizationId String
+  billId         String
+  catalogItemId  String?
+  description    String
+  quantity       Decimal @db.Decimal(10, 2)
+  unitPrice      Decimal @db.Decimal(14, 2)
+  taxRate        Decimal @default(0) @db.Decimal(5, 2)
+  amount         Decimal @db.Decimal(14, 2)
 
-  bill        PurchaseBill @relation(fields: [billId], references: [id], onDelete: Cascade)
-  catalogItem CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bill         PurchaseBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  catalogItem  CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
 
   @@index([billId])
 }
 
 // =============================================================
-// 8. AI ASSISTANT, WEBSITE INQUIRIES, WHATSAPP
+// 9. AI ASSISTANT, WEBSITE INQUIRIES, WHATSAPP
 // =============================================================
 
 model ServicePackage {
-  id           String   @id @default(uuid())
-  name         String   @unique
-  description  String
-  price        Decimal? @db.Decimal(14, 2) // null = quoted after discussion
-  billingNote  String?
-  deliveryTime String?
-  features     String[]
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  description    String
+  price          Decimal? @db.Decimal(14, 2)
+  billingNote    String?
+  deliveryTime   String?
+  features       String[]
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
 }
 
 model ChatInquiry {
-  id              String   @id @default(uuid()) // doubles as the visitor's session id
+  id              String   @id @default(uuid())
+  organizationId  String
   leadId          String?  @unique
   transcript      Json     @default("[]")
   details         Json     @default("{}")
@@ -967,7 +1297,8 @@ model ChatInquiry {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
 }
 
 enum MessageDirection {
@@ -976,17 +1307,19 @@ enum MessageDirection {
 }
 
 model WhatsAppMessage {
-  id          String           @id @default(uuid())
-  leadId      String
-  direction   MessageDirection
-  body        String
-  waMessageId String?          @unique
-  status      String           @default("received") // received | sent | delivered | read | failed
-  error       String?
-  sentById    String?
-  createdAt   DateTime         @default(now())
+  id             String           @id @default(uuid())
+  organizationId String
+  leadId         String
+  direction      MessageDirection
+  body           String
+  waMessageId    String?          @unique
+  status         String           @default("received")
+  error          String?
+  sentById       String?
+  createdAt      DateTime         @default(now())
 
-  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@index([leadId, createdAt])
 }

@@ -1,22 +1,23 @@
 import type { Prisma } from '@prisma/client';
-import { clientIp, forbidden, ok, parseBody, route } from '@/lib/api';
+import { clientIp, forbidden, HttpError, ok, parseBody, route } from '@/lib/api';
 import { audit } from '@/lib/audit';
-import { requirePermission } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requireModuleApi } from '@/lib/auth';
+import { loadFieldDefs, validateCustomFields } from '@/lib/custom-fields';
 import { leadScopeFor } from '@/lib/leads/access';
-import { leastLoadedSalesRep } from '@/lib/leads/assign';
+import { isAssignableMember, leastLoadedSalesRep } from '@/lib/leads/assign';
+import { defaultPipeline } from '@/lib/leads/pipeline';
 import { CreateLeadSchema, ListLeadsQuery } from '@/lib/leads/schemas';
 import { notify } from '@/lib/notify';
 import { hasPermission } from '@/lib/permissions';
 
-/** GET /api/leads?page=&pageSize=&stage=&q= — paginated, scoped to what the user may see. */
+/** GET /api/leads?page=&pageSize=&stageId=&q= — paginated, scoped to the company and to what the member may see. */
 export const GET = route(async (request) => {
-  const user = await requirePermission('leads.view.own', 'leads.view.all');
+  const auth = await requireModuleApi('/leads');
   const query = ListLeadsQuery.parse(Object.fromEntries(new URL(request.url).searchParams));
 
   const where: Prisma.LeadWhereInput = {
-    ...leadScopeFor(user),
-    ...(query.stage ? { stage: query.stage } : {}),
+    ...leadScopeFor(auth),
+    ...(query.stageId ? { stageId: query.stageId } : {}),
     ...(query.q
       ? {
           OR: [
@@ -30,14 +31,14 @@ export const GET = route(async (request) => {
   };
 
   const [items, total] = await Promise.all([
-    db.lead.findMany({
+    auth.db.lead.findMany({
       where,
       orderBy: { updatedAt: 'desc' },
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize,
-      include: { assignedTo: { select: { id: true, name: true } } },
+      include: { assignedTo: { select: { id: true, name: true } }, stage: { select: { id: true, name: true, kind: true } } },
     }),
-    db.lead.count({ where }),
+    auth.db.lead.count({ where }),
   ]);
 
   return ok({ items, total, page: query.page, pageSize: query.pageSize });
@@ -45,19 +46,30 @@ export const GET = route(async (request) => {
 
 /** POST /api/leads — create a lead. Sales people own what they create; others may pick or auto-assign. */
 export const POST = route(async (request) => {
-  const user = await requirePermission('leads.create');
+  const auth = await requireModuleApi('/leads', 'leads.create');
+  const { db, org, user } = auth;
   const input = await parseBody(request, CreateLeadSchema);
 
-  const canAssign = hasPermission(user.role, 'leads.assign');
+  const canAssign = hasPermission(auth.role, 'leads.assign');
   if (input.assignedToId && !canAssign) throw forbidden();
 
+  const customFields = validateCustomFields(await loadFieldDefs(db, 'LEAD'), input.customFields);
+
   const lead = await db.$transaction(async (tx) => {
+    const pipeline = await defaultPipeline(tx, org.id);
+    const stage = input.stageId ? pipeline.stages.find((s) => s.id === input.stageId) : pipeline.stages.find((s) => s.kind === 'OPEN');
+    if (!stage) throw new HttpError(400, 'Unknown stage.');
+
     let assigneeId: string | null = input.assignedToId ?? null;
     if (!canAssign) assigneeId = user.id;
-    else if (!assigneeId) assigneeId = (await leastLoadedSalesRep(tx))?.id ?? null;
+    else if (assigneeId && !(await isAssignableMember(tx, org.id, assigneeId))) throw new HttpError(400, 'That person cannot be assigned work.');
+    else if (!assigneeId) assigneeId = (await leastLoadedSalesRep(tx, org.id))?.id ?? null;
 
     const created = await tx.lead.create({
       data: {
+        organizationId: org.id,
+        pipelineId: pipeline.id,
+        stageId: stage.id,
         name: input.name,
         company: input.company,
         email: input.email,
@@ -66,19 +78,29 @@ export const POST = route(async (request) => {
         requirements: input.requirements,
         dealValue: input.dealValue ?? '0',
         assignedToId: assigneeId,
-        activities: { create: { type: 'SYSTEM', authorId: user.id, content: `Lead created by ${user.name}.` } },
+        customFields: customFields as Prisma.InputJsonObject,
+        wonAt: stage.kind === 'WON' ? new Date() : null,
+        activities: {
+          create: { organizationId: org.id, type: 'SYSTEM', authorId: user.id, content: `${org.terms.lead.one} created by ${user.name}.` },
+        },
       },
     });
 
     if (assigneeId && assigneeId !== user.id) {
-      await notify(tx, [assigneeId], { type: 'INFO', title: 'New lead assigned', body: `${created.name} was assigned to you.`, link: `/leads/${created.id}` });
+      await notify(tx, org.id, [assigneeId], {
+        type: 'INFO',
+        title: `New ${org.terms.lead.one.toLowerCase()} assigned`,
+        body: `${created.name} was assigned to you.`,
+        link: `/leads/${created.id}`,
+      });
     }
     await audit(tx, {
+      organizationId: org.id,
       actorId: user.id,
       action: 'CREATE',
       entity: 'Lead',
       entityId: created.id,
-      summary: `Created lead ${created.name}`,
+      summary: `Created ${org.terms.lead.one.toLowerCase()} ${created.name}`,
       ip: clientIp(request),
     });
     return created;

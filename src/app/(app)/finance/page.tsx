@@ -1,10 +1,10 @@
 import { ModulePlaceholder } from '@/components/ModulePlaceholder';
 import { requireModule } from '@/lib/auth';
-import { moduleByHref } from '@/lib/modules';
+import { moduleMetadata } from '@/lib/module-page';
 
-export const metadata = { title: moduleByHref('/finance').label };
+export const generateMetadata = () => moduleMetadata('/finance');
 
 export default async function FinancePage() {
-  await requireModule('/finance');
-  return <ModulePlaceholder href="/finance" />;
+  const auth = await requireModule('/finance');
+  return <ModulePlaceholder href="/finance" terms={auth.org.terms} />;
 }

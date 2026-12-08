@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation';
-import { requirePageUser } from '@/lib/auth';
+import { requirePageAuth } from '@/lib/auth';
 import { modulesFor } from '@/lib/modules';
 
-/** Sends each user to the first module their role can open. */
+/** Sends each person to the first module their role can open in their current company. */
 export default async function Home() {
-  const user = await requirePageUser();
-  redirect(modulesFor(user.role)[0]?.href ?? '/login');
+  const auth = await requirePageAuth();
+  redirect(modulesFor(auth.role, auth.org)[0]?.href ?? '/settings');
 }

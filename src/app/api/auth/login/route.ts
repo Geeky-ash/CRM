@@ -1,21 +1,17 @@
 import bcrypt from 'bcryptjs';
-import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { clientIp, HttpError, parseBody, route } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { db } from '@/lib/db';
 import { rateLimit } from '@/lib/rate-limit';
-import { SESSION_COOKIE, sessionCookieOptions, signSession } from '@/lib/session';
+import { dummyPasswordHash, signedInResponse } from '@/lib/sign-in';
 
 const Body = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1).max(200),
 });
 
-// Compared against when the email is unknown, so response time does not reveal which emails exist.
-let dummyHash: string | undefined;
-const getDummyHash = () => (dummyHash ??= bcrypt.hashSync('no-such-user-placeholder', 12));
-
+/** Signs in to the company the person used most recently. */
 export const POST = route(async (request) => {
   const ip = clientIp(request) || 'unknown';
   const { email, password } = await parseBody(request, Body);
@@ -24,14 +20,20 @@ export const POST = route(async (request) => {
   }
 
   const user = await db.user.findUnique({ where: { email } });
-  const valid = await bcrypt.compare(password, user?.passwordHash || getDummyHash());
+  const valid = await bcrypt.compare(password, user?.passwordHash || dummyPasswordHash());
   if (!user || !valid || !user.active) throw new HttpError(401, 'Email or password is incorrect.');
 
-  await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-  await audit(db, { actorId: user.id, action: 'LOGIN', entity: 'User', entityId: user.id, summary: 'Signed in', ip });
+  const membership = await db.membership.findFirst({
+    where: { userId: user.id, status: 'ACTIVE', organization: { status: 'ACTIVE' } },
+    orderBy: [{ lastUsedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'asc' }],
+  });
+  if (!membership) throw new HttpError(403, 'Your account is not active in any company. Ask your administrator.');
 
-  const token = await signSession({ sub: user.id, role: user.role, tv: user.tokenVersion });
-  const response = NextResponse.json({ ok: true, data: { id: user.id, name: user.name, role: user.role } });
-  response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
-  return response;
+  await db.$transaction([
+    db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
+    db.membership.update({ where: { id: membership.id }, data: { lastUsedAt: new Date() } }),
+    audit(db, { organizationId: membership.organizationId, actorId: user.id, action: 'LOGIN', entity: 'User', entityId: user.id, summary: 'Signed in', ip }),
+  ]);
+
+  return signedInResponse(user, membership.organizationId, { id: user.id, name: user.name });
 });

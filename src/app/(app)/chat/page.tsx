@@ -1,10 +1,10 @@
 import { ModulePlaceholder } from '@/components/ModulePlaceholder';
 import { requireModule } from '@/lib/auth';
-import { moduleByHref } from '@/lib/modules';
+import { moduleMetadata } from '@/lib/module-page';
 
-export const metadata = { title: moduleByHref('/chat').label };
+export const generateMetadata = () => moduleMetadata('/chat');
 
 export default async function ChatPage() {
-  await requireModule('/chat');
-  return <ModulePlaceholder href="/chat" />;
+  const auth = await requireModule('/chat');
+  return <ModulePlaceholder href="/chat" terms={auth.org.terms} />;
 }

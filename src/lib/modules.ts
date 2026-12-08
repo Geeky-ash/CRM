@@ -1,175 +1,145 @@
 /**
  * The app's modules: sidebar entries, who may open them, and what each still has to deliver.
- * `planned` doubles as the build roadmap and is shown on placeholder pages.
+ * A module shows when the user's role has the permission, the company's plan includes it and
+ * the company has it switched on. `planned` doubles as the build roadmap.
  */
-import type { Role } from '@prisma/client';
+import type { Plan, Role } from '@prisma/client';
+import { ALWAYS_ON, type ModuleKey } from '@/lib/module-keys';
 import { hasAnyPermission, type Permission } from '@/lib/permissions';
+import { planIncludes } from '@/lib/plans';
+import type { Terminology } from '@/lib/terminology';
 
-export type ModuleIcon =
-  | 'dashboard'
-  | 'leads'
-  | 'marketing'
-  | 'sales'
-  | 'clients'
-  | 'projects'
-  | 'chat'
-  | 'hr'
-  | 'finance'
-  | 'reports'
-  | 'assistant'
-  | 'settings'
-  | 'portal';
+export type { ModuleKey } from '@/lib/module-keys';
 
 export interface AppModule {
+  key: ModuleKey;
   href: string;
-  label: string;
-  icon: ModuleIcon;
+  label: (t: Terminology) => string;
   anyOf: Permission[];
-  description: string;
+  description: (t: Terminology) => string;
   planned: string[];
 }
 
 export const MODULES: AppModule[] = [
   {
+    key: 'dashboard',
     href: '/dashboard',
-    label: 'Dashboard',
-    icon: 'dashboard',
+    label: () => 'Dashboard',
     anyOf: ['dashboard.view'],
-    description: 'Key numbers and alerts for your role.',
-    planned: [
-      'Leads, conversions, active and completed projects, pending tasks',
-      'Sales, revenue, payments received, outstanding and overdue invoices with date filters',
-      'Department-wise performance and actionable alerts',
-    ],
+    description: () => 'Key numbers and alerts for your role.',
+    planned: ['Revenue, collections and outstanding with date filters', 'Department-wise performance and alerts'],
   },
   {
+    key: 'leads',
     href: '/leads',
-    label: 'Leads',
-    icon: 'leads',
+    label: (t) => t.lead.many,
     anyOf: ['leads.view.own', 'leads.view.all'],
-    description: 'Pipeline, follow-ups and conversion.',
-    planned: [
-      'Kanban pipeline by stage',
-      'Lead detail: activity timeline, call notes, follow-up scheduling with reminders',
-      'Convert won lead to client + project + milestones + advance invoice',
-      'CSV export and bulk assignment',
-    ],
+    description: (t) => `${t.lead.many}, follow-ups and conversion.`,
+    planned: ['Kanban board by stage', 'Detail page: timeline, call notes, follow-ups', 'Convert to customer + project/booking + invoice', 'CSV import/export, bulk assign'],
   },
   {
+    key: 'marketing',
     href: '/marketing',
-    label: 'Meta Ads',
-    icon: 'marketing',
+    label: () => 'Meta Ads',
     anyOf: ['marketing.view'],
-    description: 'Ad accounts, campaigns and lead-form ingestion.',
-    planned: [
-      'Lead Ads webhook with signature check and de-duplication',
-      'Scheduled campaign sync: spend, impressions, clicks, CPL',
-      'Sync error log and account reconnection',
-    ],
+    description: () => 'Ad accounts, campaigns and lead-form ingestion.',
+    planned: ['Connect Meta per company (OAuth)', 'Lead Ads webhook routed by page id', 'Scheduled campaign sync: spend, CPL', 'Sync error log'],
   },
   {
+    key: 'sales',
     href: '/sales',
-    label: 'Sales Targets',
-    icon: 'sales',
+    label: () => 'Sales Targets',
     anyOf: ['sales.targets.view'],
-    description: 'Targets, achievement and incentives.',
-    planned: ['Daily, weekly and monthly targets per person and team', 'Achievement from won deals', 'Incentive approval and payout'],
+    description: () => 'Targets, achievement and incentives.',
+    planned: ['Daily, weekly, monthly targets per person and team', 'Achievement from won deals', 'Incentive approval and payout'],
   },
   {
+    key: 'clients',
     href: '/clients',
-    label: 'Clients',
-    icon: 'clients',
+    label: (t) => t.client.many,
     anyOf: ['clients.view'],
-    description: 'Client profiles, requirements and portal access.',
-    planned: [
-      'Client 360: requirements, quotations, invoices, projects, conversations',
-      'Structured requirement forms with attachments, revisions and approvals',
-      'Portal login creation, domain renewal reminders',
-    ],
+    description: (t) => `${t.client.one} profiles, requirements and portal access.`,
+    planned: ['360° profile: quotations, invoices, projects, conversations', 'Requirement forms with attachments and approvals', 'Portal logins'],
   },
   {
+    key: 'projects',
     href: '/projects',
-    label: 'Projects',
-    icon: 'projects',
+    label: (t) => t.project.many,
     anyOf: ['projects.view.assigned', 'projects.view.all'],
-    description: 'Delivery: milestones, tasks and progress.',
-    planned: [
-      'Task board: Pending, In Progress, Review, Completed',
-      'Milestones with approvals and billing',
-      'Overdue task reminders (worker sweep)',
-      'Completion triggers the final invoice exactly once',
-      'AI task planner (proposal reviewed before saving)',
-    ],
+    description: (t) => `${t.project.many}: milestones or instalments, ${t.task.many.toLowerCase()} and progress.`,
+    planned: ['Task board', 'Milestones / payment instalments with billing', 'Overdue reminders', 'Final invoice on completion (once)'],
   },
   {
+    key: 'chat',
     href: '/chat',
-    label: 'Chat',
-    icon: 'chat',
+    label: () => 'Chat',
     anyOf: ['chat.use'],
-    description: 'Team groups and project rooms, internal kept apart from client-visible.',
-    planned: ['Channels with explicit membership', 'Threads, mentions, reactions, attachments', 'Live updates across instances'],
+    description: () => 'Team groups and project rooms; internal kept apart from client-visible.',
+    planned: ['Channels with explicit membership', 'Threads, mentions, attachments', 'Live updates'],
   },
   {
+    key: 'hr',
     href: '/hr',
-    label: 'HR & Attendance',
-    icon: 'hr',
+    label: () => 'HR & Attendance',
     anyOf: ['hr.self'],
-    description: 'Attendance, leave, permissions and employee profiles.',
-    planned: [
-      'Check-in/out with exceptions (late, half-day, missing checkout)',
-      'Leave and short permissions with manager approval and balances',
-      'Employee directory with departments and reporting managers',
-    ],
+    description: () => 'Attendance, leave, permissions and employee profiles.',
+    planned: ['Check-in/out with exceptions', 'Leave and permissions with approval and balances', 'Employee directory'],
   },
   {
+    key: 'finance',
     href: '/finance',
-    label: 'Finance',
-    icon: 'finance',
+    label: () => 'Finance',
     anyOf: ['finance.view'],
-    description: 'Quotations, GST invoices, payments and bookkeeping.',
-    planned: [
-      'Quotation → invoice conversion; advance, milestone and final billing',
-      'Partial payments with receipts',
-      'Automatic overdue reminders that stop when paid',
-      'Cashbook, parties, catalogue and purchase bills',
-    ],
+    description: () => 'Quotations, tax invoices, payments and bookkeeping.',
+    planned: ['Quotation → invoice; advance, milestone, final billing', 'Partial payments with receipts', 'Automatic overdue reminders', 'Cashbook, parties, catalogue, purchases'],
   },
   {
+    key: 'reports',
     href: '/reports',
-    label: 'Reports',
-    icon: 'reports',
+    label: () => 'Reports',
     anyOf: ['reports.view'],
-    description: 'Marketing, sales, project, HR and finance reports with export.',
-    planned: ['Report builder per department', 'CSV/PDF export', 'Audit log viewer'],
+    description: () => 'Marketing, sales, project, HR and finance reports with export.',
+    planned: ['Reports per department', 'CSV/PDF export', 'Audit log viewer'],
   },
   {
+    key: 'assistant',
     href: '/assistant',
-    label: 'AI Assistant',
-    icon: 'assistant',
+    label: () => 'AI Assistant',
     anyOf: ['assistant.manage'],
-    description: 'Service packages and website/WhatsApp conversations.',
-    planned: ['Service package catalogue', 'Website chat transcripts', 'WhatsApp inbox with AI pause/resume'],
+    description: () => 'Website chatbot, WhatsApp replies and your service catalogue.',
+    planned: ['Service/package catalogue', 'Embeddable website chat per company', 'WhatsApp inbox with AI pause/resume'],
   },
   {
+    key: 'settings',
     href: '/settings',
-    label: 'Settings',
-    icon: 'settings',
+    label: () => 'Settings',
     anyOf: ['users.manage', 'settings.manage'],
-    description: 'Users, roles and business rules.',
-    planned: ['User management with invite emails', 'Business rules editor (Setting table)', 'Integrations status'],
+    description: () => 'Company profile, team, pipeline, fields, modules and plan.',
+    planned: [],
   },
   {
+    key: 'portal',
     href: '/portal',
-    label: 'My Projects',
-    icon: 'portal',
+    label: () => 'My Account',
     anyOf: ['portal.use'],
-    description: 'Your projects, invoices and requirements.',
-    planned: ['Project progress and milestones', 'Invoices and payment status', 'Submit requirements and approve deliverables'],
+    description: (t) => `Your ${t.project.many.toLowerCase()}, invoices and requests.`,
+    planned: ['Progress and milestones', 'Invoices and payment status', 'Submit requirements and approve deliverables'],
   },
 ];
 
-export function modulesFor(role: Role): AppModule[] {
-  return MODULES.filter((m) => hasAnyPermission(role, m.anyOf));
+export interface ModuleOrg {
+  plan: Plan;
+  enabledModules: string[];
+}
+
+/** Switched on for this company and included in its plan (ignores the user's role). */
+export function isModuleEnabled(org: ModuleOrg, key: ModuleKey): boolean {
+  if (!planIncludes(org.plan, key)) return false;
+  return ALWAYS_ON.includes(key) || org.enabledModules.includes(key);
+}
+
+export function modulesFor(role: Role, org: ModuleOrg): AppModule[] {
+  return MODULES.filter((m) => isModuleEnabled(org, m.key) && hasAnyPermission(role, m.anyOf));
 }
 
 export function moduleByHref(href: string): AppModule {

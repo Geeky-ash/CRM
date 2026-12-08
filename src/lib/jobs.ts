@@ -10,6 +10,7 @@ export const JOB_TYPES = ['followup.reminder', 'task.overdue-sweep', 'invoice.ov
 export type JobType = (typeof JOB_TYPES)[number];
 
 export interface ScheduleOptions {
+  organizationId: string | null; // null = platform-wide job
   type: JobType;
   payload?: Prisma.InputJsonValue;
   runAt?: Date;
@@ -19,6 +20,7 @@ export interface ScheduleOptions {
 
 export async function scheduleJob(db: Db, opts: ScheduleOptions) {
   const data = {
+    organizationId: opts.organizationId,
     type: opts.type,
     payload: opts.payload ?? {},
     runAt: opts.runAt ?? new Date(),

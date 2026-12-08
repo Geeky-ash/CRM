@@ -1,18 +1,18 @@
+import { LeadQuality, LeadSource } from '@prisma/client';
 import { z } from 'zod';
 
-export const LEAD_STAGES = ['NEW', 'CONTACTED', 'FOLLOW_UP', 'REQUIREMENTS', 'QUOTATION_SENT', 'NEGOTIATION', 'WON', 'LOST'] as const;
-export const LEAD_SOURCES = ['MANUAL', 'META_ADS', 'INSTAGRAM', 'WHATSAPP', 'WEBSITE_CHAT', 'WEBSITE_FORM', 'REFERRAL', 'OTHER'] as const;
-export const LEAD_QUALITIES = ['UNRATED', 'HOT', 'WARM', 'COLD', 'JUNK'] as const;
-
-export const STAGE_LABELS: Record<(typeof LEAD_STAGES)[number], string> = {
-  NEW: 'New',
-  CONTACTED: 'Contacted',
-  FOLLOW_UP: 'Follow-up',
-  REQUIREMENTS: 'Requirements',
-  QUOTATION_SENT: 'Quotation sent',
-  NEGOTIATION: 'Negotiation',
-  WON: 'Won',
-  LOST: 'Lost',
+export const SOURCE_LABELS: Record<LeadSource, string> = {
+  MANUAL: 'Added by hand',
+  META_ADS: 'Meta ads',
+  INSTAGRAM: 'Instagram',
+  WHATSAPP: 'WhatsApp',
+  WEBSITE_CHAT: 'Website chat',
+  WEBSITE_FORM: 'Website form',
+  REFERRAL: 'Referral',
+  WALK_IN: 'Walk-in',
+  PHONE_CALL: 'Phone call',
+  PORTAL: 'Listing portal',
+  OTHER: 'Other',
 };
 
 const optionalText = (max: number) =>
@@ -27,11 +27,14 @@ const optionalText = (max: number) =>
 const money = z.union([z.number(), z.string()]).transform((v, ctx) => {
   const s = String(v).trim();
   if (!/^\d{1,12}(\.\d{1,2})?$/.test(s)) {
-    ctx.addIssue({ code: 'custom', message: 'Enter an amount in rupees, up to 2 decimals.' });
+    ctx.addIssue({ code: 'custom', message: 'Enter an amount, up to 2 decimals.' });
     return z.NEVER;
   }
   return s;
 });
+
+/** Raw custom values; checked against the company's field definitions by `validateCustomFields`. */
+const customFields = z.record(z.string(), z.unknown()).optional();
 
 export const CreateLeadSchema = z
   .object({
@@ -45,10 +48,12 @@ export const CreateLeadSchema = z
       .optional()
       .or(z.literal('').transform(() => undefined)),
     phone: optionalText(30),
-    source: z.enum(LEAD_SOURCES).default('MANUAL'),
+    source: z.enum(LeadSource).default('MANUAL'),
     requirements: optionalText(5000),
-    dealValue: money.optional(),
-    assignedToId: z.string().uuid().optional(),
+    dealValue: money.optional().or(z.literal('').transform(() => undefined)),
+    stageId: z.string().uuid().optional(),
+    assignedToId: z.string().uuid().optional().or(z.literal('').transform(() => undefined)),
+    customFields,
   })
   .refine((d) => d.email || d.phone, { message: 'Give an email or a phone number.', path: ['email'] });
 
@@ -59,17 +64,18 @@ export const UpdateLeadSchema = z.object({
   phone: optionalText(30),
   requirements: optionalText(5000),
   dealValue: money.optional(),
-  stage: z.enum(LEAD_STAGES).optional(),
+  stageId: z.string().uuid().optional(),
   lostReason: optionalText(500),
-  quality: z.enum(LEAD_QUALITIES).optional(),
+  quality: z.enum(LeadQuality).optional(),
   assignedToId: z.string().uuid().nullable().optional(),
+  customFields,
   note: optionalText(5000),
 });
 
 export const ListLeadsQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
-  stage: z.enum(LEAD_STAGES).optional(),
+  stageId: z.string().uuid().optional(),
   q: z.string().trim().max(100).optional(),
 });
 

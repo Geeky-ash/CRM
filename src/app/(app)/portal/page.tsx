@@ -1,10 +1,10 @@
 import { ModulePlaceholder } from '@/components/ModulePlaceholder';
 import { requireModule } from '@/lib/auth';
-import { moduleByHref } from '@/lib/modules';
+import { moduleMetadata } from '@/lib/module-page';
 
-export const metadata = { title: moduleByHref('/portal').label };
+export const generateMetadata = () => moduleMetadata('/portal');
 
 export default async function PortalPage() {
-  await requireModule('/portal');
-  return <ModulePlaceholder href="/portal" />;
+  const auth = await requireModule('/portal');
+  return <ModulePlaceholder href="/portal" terms={auth.org.terms} />;
 }

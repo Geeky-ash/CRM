@@ -19,9 +19,9 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ModuleIcon } from '@/lib/modules';
+import type { ModuleKey } from '@/lib/module-keys';
 
-const ICONS: Record<ModuleIcon, LucideIcon> = {
+const ICONS: Record<ModuleKey, LucideIcon> = {
   dashboard: LayoutDashboard,
   leads: FolderKanban,
   marketing: Megaphone,
@@ -40,19 +40,17 @@ const ICONS: Record<ModuleIcon, LucideIcon> = {
 export interface NavItem {
   href: string;
   label: string;
-  icon: ModuleIcon;
+  key: ModuleKey;
 }
 
-export function Sidebar({ items, companyName }: { items: NavItem[]; companyName: string }) {
+export function Sidebar({ items, header }: { items: NavItem[]; header: React.ReactNode }) {
   const pathname = usePathname();
   return (
     <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-white lg:flex lg:flex-col">
-      <div className="flex h-14 items-center border-b border-slate-200 px-5 text-sm font-semibold tracking-wide">
-        {companyName} CRM
-      </div>
+      <div className="flex h-14 items-center border-b border-slate-200 px-3">{header}</div>
       <nav className="flex-1 space-y-0.5 p-3">
         {items.map((item) => {
-          const Icon = ICONS[item.icon];
+          const Icon = ICONS[item.key];
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
           return (
             <Link

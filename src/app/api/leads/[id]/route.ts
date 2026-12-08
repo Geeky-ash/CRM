@@ -1,79 +1,98 @@
 import type { Prisma } from '@prisma/client';
 import { clientIp, forbidden, HttpError, notFound, ok, parseBody, route } from '@/lib/api';
 import { audit } from '@/lib/audit';
-import { requirePermission } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requireModuleApi } from '@/lib/auth';
+import { loadFieldDefs, validateCustomFields } from '@/lib/custom-fields';
 import { leadScopeFor } from '@/lib/leads/access';
-import { STAGE_LABELS, UpdateLeadSchema } from '@/lib/leads/schemas';
+import { isAssignableMember } from '@/lib/leads/assign';
+import { stageById } from '@/lib/leads/pipeline';
+import { UpdateLeadSchema } from '@/lib/leads/schemas';
 import { notify } from '@/lib/notify';
 import { hasPermission } from '@/lib/permissions';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = route<Ctx>(async (_request, { params }) => {
-  const user = await requirePermission('leads.view.own', 'leads.view.all');
+  const auth = await requireModuleApi('/leads');
   const { id } = await params;
-  const lead = await db.lead.findFirst({
-    where: { id, ...leadScopeFor(user) },
+  const lead = await auth.db.lead.findFirst({
+    where: { id, ...leadScopeFor(auth) },
     include: {
+      stage: true,
       assignedTo: { select: { id: true, name: true } },
       activities: { orderBy: { createdAt: 'desc' }, include: { author: { select: { name: true } } } },
       followUps: { orderBy: { dueAt: 'asc' } },
     },
   });
-  if (!lead) throw notFound('Lead');
+  if (!lead) throw notFound(auth.org.terms.lead.one);
   return ok(lead);
 });
 
 /** PATCH /api/leads/:id — edit fields, move stage, reassign, add a note. Each change is logged on the lead. */
 export const PATCH = route<Ctx>(async (request, { params }) => {
-  const user = await requirePermission('leads.edit', 'leads.assign');
+  const auth = await requireModuleApi('/leads', 'leads.edit', 'leads.assign');
+  const { db, org, user } = auth;
   const { id } = await params;
   const input = await parseBody(request, UpdateLeadSchema);
 
-  const existing = await db.lead.findFirst({ where: { id, ...leadScopeFor(user) } });
-  if (!existing) throw notFound('Lead');
+  const existing = await db.lead.findFirst({ where: { id, ...leadScopeFor(auth) }, include: { stage: true } });
+  if (!existing) throw notFound(org.terms.lead.one);
 
   const editsFields = Object.keys(input).some((k) => k !== 'assignedToId');
-  if (editsFields && !hasPermission(user.role, 'leads.edit')) throw forbidden();
-  if (input.assignedToId !== undefined && !hasPermission(user.role, 'leads.assign')) throw forbidden();
-  if (input.stage === 'WON' && !existing.projectId) {
-    throw new HttpError(400, 'Use “Convert to client” to mark a lead as won.');
+  if (editsFields && !hasPermission(auth.role, 'leads.edit')) throw forbidden();
+  if (input.assignedToId !== undefined && !hasPermission(auth.role, 'leads.assign')) throw forbidden();
+
+  const { note, customFields: rawCustom, stageId, ...fields } = input;
+  const nextStage = stageId && stageId !== existing.stageId ? await stageById(db, org.id, stageId) : null;
+  if (nextStage && nextStage.pipelineId !== existing.pipelineId) throw new HttpError(400, 'That stage belongs to another pipeline.');
+  if (nextStage?.kind === 'LOST' && !fields.lostReason && !existing.lostReason) {
+    throw new HttpError(400, 'Give a reason when marking this as lost.');
   }
-  if (input.stage === 'LOST' && !input.lostReason && !existing.lostReason) {
-    throw new HttpError(400, 'Give a reason when marking a lead as lost.');
+  if (fields.assignedToId && !(await isAssignableMember(db, org.id, fields.assignedToId))) {
+    throw new HttpError(400, 'That person cannot be assigned work.');
   }
 
-  const { note, ...fields } = input;
+  const customFields =
+    rawCustom === undefined
+      ? undefined
+      : validateCustomFields(await loadFieldDefs(db, 'LEAD'), rawCustom, existing.customFields as Record<string, unknown>, true);
+
   const activities: Prisma.LeadActivityCreateManyLeadInput[] = [];
-  if (fields.stage && fields.stage !== existing.stage) {
-    activities.push({ type: 'STAGE_CHANGE', authorId: user.id, content: `Stage: ${STAGE_LABELS[existing.stage]} → ${STAGE_LABELS[fields.stage]}` });
+  if (nextStage) {
+    activities.push({ organizationId: org.id, type: 'STAGE_CHANGE', authorId: user.id, content: `Stage: ${existing.stage.name} → ${nextStage.name}` });
   }
   if (fields.assignedToId !== undefined && fields.assignedToId !== existing.assignedToId) {
-    activities.push({ type: 'ASSIGNMENT', authorId: user.id, content: 'Lead reassigned.' });
+    activities.push({ organizationId: org.id, type: 'ASSIGNMENT', authorId: user.id, content: 'Reassigned.' });
   }
-  if (note) activities.push({ type: 'NOTE', authorId: user.id, content: note });
+  if (note) activities.push({ organizationId: org.id, type: 'NOTE', authorId: user.id, content: note });
 
   const updated = await db.$transaction(async (tx) => {
-    if (fields.assignedToId) {
-      const assignee = await tx.user.findFirst({ where: { id: fields.assignedToId, active: true, role: { not: 'CLIENT' } } });
-      if (!assignee) throw new HttpError(400, 'That person cannot be assigned leads.');
-    }
     const lead = await tx.lead.update({
       where: { id },
-      data: { ...fields, activities: activities.length ? { createMany: { data: activities } } : undefined },
+      data: {
+        ...fields,
+        ...(customFields ? { customFields: customFields as Prisma.InputJsonObject } : {}),
+        ...(nextStage ? { stageId: nextStage.id, wonAt: nextStage.kind === 'WON' ? new Date() : null } : {}),
+        activities: activities.length ? { createMany: { data: activities } } : undefined,
+      },
+      include: { stage: { select: { name: true } } },
     });
     if (fields.assignedToId && fields.assignedToId !== existing.assignedToId) {
-      await notify(tx, [fields.assignedToId], { title: 'Lead assigned to you', body: lead.name, link: `/leads/${lead.id}` });
+      await notify(tx, org.id, [fields.assignedToId], {
+        title: `${org.terms.lead.one} assigned to you`,
+        body: lead.name,
+        link: `/leads/${lead.id}`,
+      });
     }
     await audit(tx, {
+      organizationId: org.id,
       actorId: user.id,
       action: 'UPDATE',
       entity: 'Lead',
       entityId: id,
-      summary: `Updated lead ${lead.name}`,
-      before: { stage: existing.stage, assignedToId: existing.assignedToId, dealValue: existing.dealValue.toString() },
-      after: { stage: lead.stage, assignedToId: lead.assignedToId, dealValue: lead.dealValue.toString() },
+      summary: `Updated ${org.terms.lead.one.toLowerCase()} ${lead.name}`,
+      before: { stage: existing.stage.name, assignedToId: existing.assignedToId, dealValue: existing.dealValue.toString() },
+      after: { stage: lead.stage.name, assignedToId: lead.assignedToId, dealValue: lead.dealValue.toString() },
       ip: clientIp(request),
     });
     return lead;

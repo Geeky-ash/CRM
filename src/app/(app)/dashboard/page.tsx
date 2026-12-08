@@ -1,33 +1,39 @@
 import { PageHeader } from '@/components/PageHeader';
 import { requireModule } from '@/lib/auth';
-import { db } from '@/lib/db';
-import { formatInr } from '@/lib/format';
+import { formatMoney } from '@/lib/format';
 import { leadScopeFor } from '@/lib/leads/access';
+import { modulesFor } from '@/lib/modules';
 import { hasPermission } from '@/lib/permissions';
 
 export const metadata = { title: 'Dashboard' };
 
 export default async function DashboardPage() {
-  const user = await requireModule('/dashboard');
-  const can = (p: Parameters<typeof hasPermission>[1]) => hasPermission(user.role, p);
+  const auth = await requireModule('/dashboard');
+  const { db, org, user } = auth;
+  const terms = org.terms;
+  const can = (p: Parameters<typeof hasPermission>[1]) => hasPermission(auth.role, p);
+  const on = (key: string) => modulesFor(auth.role, org).some((m) => m.key === key);
 
-  const seesLeads = can('leads.view.all') || can('leads.view.own');
+  const seesLeads = on('leads');
+  const seesProjects = on('projects');
   const seesAllProjects = can('projects.view.all');
   const taskScope = seesAllProjects ? {} : { assignedToId: user.id };
 
   const [openLeads, wonLeads, activeProjects, openTasks, dueFollowUps, outstanding] = await Promise.all([
-    seesLeads ? db.lead.count({ where: { ...leadScopeFor(user), stage: { notIn: ['WON', 'LOST'] } } }) : null,
-    seesLeads ? db.lead.count({ where: { ...leadScopeFor(user), stage: 'WON' } }) : null,
-    db.project.count({
-      where: { status: 'ACTIVE', ...(seesAllProjects ? {} : { tasks: { some: { assignedToId: user.id } } }) },
-    }),
-    db.task.count({ where: { ...taskScope, status: { not: 'COMPLETED' } } }),
+    seesLeads ? db.lead.count({ where: { ...leadScopeFor(auth), stage: { kind: 'OPEN' } } }) : null,
+    seesLeads ? db.lead.count({ where: { ...leadScopeFor(auth), stage: { kind: 'WON' } } }) : null,
+    seesProjects
+      ? db.project.count({
+          where: { status: 'ACTIVE', ...(seesAllProjects ? {} : { tasks: { some: { assignedToId: user.id } } }) },
+        })
+      : null,
+    seesProjects ? db.task.count({ where: { ...taskScope, status: { not: 'COMPLETED' } } }) : null,
     seesLeads
       ? db.followUp.count({
           where: { status: 'PENDING', dueAt: { lte: new Date() }, ...(can('leads.view.all') ? {} : { assignedToId: user.id }) },
         })
       : null,
-    can('money.view') && can('finance.view')
+    on('finance') && can('money.view')
       ? db.invoice.aggregate({
           where: { status: { in: ['SENT', 'PARTIALLY_PAID', 'OVERDUE'] } },
           _sum: { total: true, amountPaid: true },
@@ -36,19 +42,21 @@ export default async function DashboardPage() {
   ]);
 
   const tiles: { label: string; value: string }[] = [
-    ...(openLeads !== null ? [{ label: 'Open leads', value: String(openLeads) }] : []),
-    ...(wonLeads !== null ? [{ label: 'Won leads', value: String(wonLeads) }] : []),
+    ...(openLeads !== null ? [{ label: `Open ${terms.lead.many.toLowerCase()}`, value: String(openLeads) }] : []),
+    ...(wonLeads !== null ? [{ label: `Won ${terms.lead.many.toLowerCase()}`, value: String(wonLeads) }] : []),
     ...(dueFollowUps !== null ? [{ label: 'Follow-ups due', value: String(dueFollowUps) }] : []),
-    { label: 'Active projects', value: String(activeProjects) },
-    { label: seesAllProjects ? 'Open tasks' : 'My open tasks', value: String(openTasks) },
+    ...(activeProjects !== null ? [{ label: `Active ${terms.project.many.toLowerCase()}`, value: String(activeProjects) }] : []),
+    ...(openTasks !== null
+      ? [{ label: seesAllProjects ? `Open ${terms.task.many.toLowerCase()}` : `My open ${terms.task.many.toLowerCase()}`, value: String(openTasks) }]
+      : []),
     ...(outstanding
-      ? [{ label: 'Outstanding', value: formatInr(Number(outstanding._sum.total ?? 0) - Number(outstanding._sum.amountPaid ?? 0)) }]
+      ? [{ label: 'Outstanding', value: formatMoney(Number(outstanding._sum.total ?? 0) - Number(outstanding._sum.amountPaid ?? 0), org.currency, org.country) }]
       : []),
   ];
 
   return (
     <>
-      <PageHeader title={`Welcome, ${user.name.split(' ')[0]}`} description="Your numbers at a glance." />
+      <PageHeader title={`Welcome, ${user.name.split(' ')[0]}`} description={`${org.name} at a glance.`} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {tiles.map((t) => (
           <div key={t.label} className="card p-5">

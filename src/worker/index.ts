@@ -61,7 +61,7 @@ async function ensureRecurring() {
   const every = (minutes: number) => new Date(Date.now() + minutes * 60_000);
   for (const type of ['task.overdue-sweep', 'invoice.overdue-sweep'] as const) {
     const pending = await db.job.findFirst({ where: { dedupeKey: `recurring:${type}`, status: { in: ['PENDING', 'RUNNING'] } } });
-    if (!pending) await scheduleJob(db, { type, runAt: every(0), dedupeKey: `recurring:${type}` });
+    if (!pending) await scheduleJob(db, { organizationId: null, type, runAt: every(0), dedupeKey: `recurring:${type}` });
   }
 }
 

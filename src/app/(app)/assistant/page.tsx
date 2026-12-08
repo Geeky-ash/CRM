@@ -1,10 +1,10 @@
 import { ModulePlaceholder } from '@/components/ModulePlaceholder';
 import { requireModule } from '@/lib/auth';
-import { moduleByHref } from '@/lib/modules';
+import { moduleMetadata } from '@/lib/module-page';
 
-export const metadata = { title: moduleByHref('/assistant').label };
+export const generateMetadata = () => moduleMetadata('/assistant');
 
 export default async function AssistantPage() {
-  await requireModule('/assistant');
-  return <ModulePlaceholder href="/assistant" />;
+  const auth = await requireModule('/assistant');
+  return <ModulePlaceholder href="/assistant" terms={auth.org.terms} />;
 }

@@ -1,10 +1,10 @@
 import { ModulePlaceholder } from '@/components/ModulePlaceholder';
 import { requireModule } from '@/lib/auth';
-import { moduleByHref } from '@/lib/modules';
+import { moduleMetadata } from '@/lib/module-page';
 
-export const metadata = { title: moduleByHref('/clients').label };
+export const generateMetadata = () => moduleMetadata('/clients');
 
 export default async function ClientsPage() {
-  await requireModule('/clients');
-  return <ModulePlaceholder href="/clients" />;
+  const auth = await requireModule('/clients');
+  return <ModulePlaceholder href="/clients" terms={auth.org.terms} />;
 }

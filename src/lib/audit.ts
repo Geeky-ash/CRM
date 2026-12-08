@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import type { Db } from '@/lib/db';
 
 export interface AuditEntry {
+  organizationId: string;
   actorId?: string | null;
   action: string;
   entity: string;
