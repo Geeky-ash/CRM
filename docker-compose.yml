@@ -1,0 +1,39 @@
+# Local or single-server deployment: Postgres + web app + background worker.
+#   docker compose up --build
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: crm
+    ports: ['5432:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      retries: 10
+
+  web:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/crm?schema=public
+    ports: ['3000:3000']
+    volumes: [uploads:/app/uploads]
+    depends_on:
+      db: { condition: service_healthy }
+
+  worker:
+    build: .
+    command: ['npm', 'run', 'worker']
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/crm?schema=public
+      RUN_MIGRATIONS: 'false'
+    depends_on:
+      web: { condition: service_started }
+
+volumes:
+  pgdata:
+  uploads:

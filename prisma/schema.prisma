@@ -1,0 +1,992 @@
+// CRM data model.
+// Conventions:
+//   - Money is Decimal(14,2) in rupees. Never Float.
+//   - Calendar days are @db.Date; moments are DateTime (UTC, shown in Asia/Kolkata).
+//   - People are referenced by relation, not by copied names, so renames never go stale.
+//   - Schema changes go through `prisma migrate`, never `db push` in production.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================
+// 1. USERS, ACCESS, AUDIT, SETTINGS
+// =============================================================
+
+enum Role {
+  ADMIN
+  SALES
+  PROJECT_MANAGER
+  DEVELOPER
+  HR
+  FINANCE
+  ADS_MANAGER
+  CLIENT
+}
+
+enum WorkStatus {
+  ACTIVE
+  LUNCH_BREAK
+  AWAY
+  IN_MEETING
+  OFFLINE
+}
+
+model User {
+  id             String     @id @default(uuid())
+  email          String     @unique
+  passwordHash   String
+  name           String
+  role           Role
+  designation    String?
+  phone          String?
+  avatarUrl      String?
+  active         Boolean    @default(true)
+  // Bumped on password change, disable or role change: every existing session stops working.
+  tokenVersion   Int        @default(0)
+  workStatus     WorkStatus @default(OFFLINE)
+  workStatusNote String?
+  departmentId   String?
+  managerId      String?
+  lastLoginAt    DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  department      Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager         User?            @relation("Reports", fields: [managerId], references: [id], onDelete: SetNull)
+  reports         User[]           @relation("Reports")
+  employeeProfile EmployeeProfile?
+  clientAccount   Client?          @relation("ClientPortalUser")
+
+  assignedLeads     Lead[]            @relation("LeadAssignee")
+  leadActivities    LeadActivity[]
+  followUps         FollowUp[]
+  assignedTasks     Task[]            @relation("TaskAssignee")
+  managedProjects   Project[]         @relation("ProjectManager")
+  attendance        AttendanceLog[]
+  leaveRequests     LeaveRequest[]    @relation("LeaveApplicant")
+  reviewedLeaves    LeaveRequest[]    @relation("LeaveReviewer")
+  breaks            BreakLog[]
+  salesTargets      SalesTarget[]
+  incentives        IncentiveRecord[]
+  channelMembership ChannelMember[]
+  messages          Message[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  uploads           Attachment[]
+
+  @@index([role])
+  @@index([departmentId])
+}
+
+model Department {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  code      String   @unique
+  createdAt DateTime @default(now())
+  users     User[]
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?
+  action    String // CREATE | UPDATE | DELETE | CONVERT | LOGIN | ...
+  entity    String // Lead | Project | Invoice | ...
+  entityId  String?
+  summary   String
+  before    Json?
+  after     Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+/// Business rules an admin can change without a deploy (milestone split, shift start, leave quotas...).
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/// Gap-free document numbers per series, e.g. key "INV/2026-27". Incremented atomically.
+model DocumentSeries {
+  key  String @id
+  next Int    @default(1)
+}
+
+// =============================================================
+// 2. BACKGROUND JOBS & NOTIFICATIONS
+// =============================================================
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+/// Durable job queue in Postgres. Workers claim rows with FOR UPDATE SKIP LOCKED,
+/// so any number of app/worker instances can run safely. Reminders are jobs.
+model Job {
+  id          String    @id @default(uuid())
+  type        String // e.g. followup.reminder | invoice.reminder | task.overdue
+  payload     Json      @default("{}")
+  runAt       DateTime  @default(now())
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  lastError   String?
+  lockedAt    DateTime?
+  dedupeKey   String?   @unique // lets callers replace/cancel a scheduled reminder
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, runAt])
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ALERT
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType @default(INFO)
+  title     String
+  body      String
+  link      String? // app path, e.g. /leads/abc
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model Attachment {
+  id           String   @id @default(uuid())
+  storageKey   String   @unique
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  uploadedBy        User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  requirementForm   RequirementForm? @relation(fields: [requirementFormId], references: [id], onDelete: SetNull)
+  requirementFormId String?
+  message           Message?         @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  messageId         String?
+}
+
+// =============================================================
+// 3. HR & ATTENDANCE
+// =============================================================
+
+model EmployeeProfile {
+  id                     String   @id @default(uuid())
+  userId                 String   @unique
+  employeeCode           String?  @unique
+  pan                    String?
+  joinDate               DateTime @db.Date
+  casualLeaveQuota       Decimal  @default(12) @db.Decimal(5, 1)
+  sickLeaveQuota         Decimal  @default(8) @db.Decimal(5, 1)
+  earnedLeaveQuota       Decimal  @default(15) @db.Decimal(5, 1)
+  permissionHoursMonthly Decimal  @default(4) @db.Decimal(5, 1)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum AttendanceException {
+  ON_TIME
+  LATE
+  HALF_DAY
+  MISSING_CHECKOUT
+  ABSENT
+}
+
+model AttendanceLog {
+  id            String              @id @default(uuid())
+  userId        String
+  date          DateTime            @db.Date
+  checkIn       DateTime
+  checkOut      DateTime?
+  workedMinutes Int                 @default(0)
+  exception     AttendanceException @default(ON_TIME)
+  ip            String?
+  createdAt     DateTime            @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([date])
+}
+
+enum LeaveType {
+  CASUAL
+  SICK
+  EARNED
+  UNPAID
+  PERMISSION // short-duration permission, measured in hours
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model LeaveRequest {
+  id            String         @id @default(uuid())
+  userId        String
+  type          LeaveType
+  startDate     DateTime       @db.Date
+  endDate       DateTime       @db.Date
+  days          Decimal        @default(0) @db.Decimal(5, 1)
+  hours         Decimal?       @db.Decimal(4, 1) // PERMISSION only
+  reason        String
+  status        ApprovalStatus @default(PENDING)
+  reviewerId    String?
+  reviewComment String?
+  reviewedAt    DateTime?
+  createdAt     DateTime       @default(now())
+
+  user     User  @relation("LeaveApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("LeaveReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+}
+
+model BreakLog {
+  id        String     @id @default(uuid())
+  userId    String
+  status    WorkStatus
+  startedAt DateTime   @default(now())
+  endedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt])
+}
+
+// =============================================================
+// 4. MARKETING, LEADS & SALES
+// =============================================================
+
+model MetaAccount {
+  id             String       @id @default(uuid())
+  name           String
+  adAccountId    String       @unique
+  tokenExpiresAt DateTime?
+  status         String       @default("CONNECTED") // CONNECTED | EXPIRED | ERROR
+  lastSyncedAt   DateTime?
+  lastSyncError  String?
+  campaigns      AdCampaign[]
+}
+
+model AdCampaign {
+  id            String    @id @default(uuid())
+  metaAccountId String?
+  externalId    String?   @unique // Meta campaign id
+  name          String
+  status        String    @default("ACTIVE")
+  spend         Decimal   @default(0) @db.Decimal(14, 2)
+  dailyBudget   Decimal   @default(0) @db.Decimal(14, 2)
+  impressions   Int       @default(0)
+  clicks        Int       @default(0)
+  syncedAt      DateTime?
+
+  metaAccount MetaAccount? @relation(fields: [metaAccountId], references: [id], onDelete: SetNull)
+  leads       Lead[]
+}
+
+enum LeadStage {
+  NEW
+  CONTACTED
+  FOLLOW_UP
+  REQUIREMENTS
+  QUOTATION_SENT
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum LeadSource {
+  MANUAL
+  META_ADS
+  INSTAGRAM
+  WHATSAPP
+  WEBSITE_CHAT
+  WEBSITE_FORM
+  REFERRAL
+  OTHER
+}
+
+enum LeadQuality {
+  UNRATED
+  HOT
+  WARM
+  COLD
+  JUNK
+}
+
+model Lead {
+  id               String      @id @default(uuid())
+  name             String
+  company          String?
+  email            String?
+  phone            String?
+  source           LeadSource  @default(MANUAL)
+  externalId       String?     @unique // Meta leadgen_id etc., for de-duplication
+  campaignId       String?
+  requirements     String?
+  dealValue        Decimal     @default(0) @db.Decimal(14, 2)
+  stage            LeadStage   @default(NEW)
+  quality          LeadQuality @default(UNRATED)
+  lostReason       String?
+  assignedToId     String?
+  wonAt            DateTime?
+  // WhatsApp conversation state
+  waId             String?
+  whatsappOptOut   Boolean     @default(false)
+  whatsappAiPaused Boolean     @default(false)
+  lastInboundAt    DateTime?
+  // Conversion
+  clientId         String?
+  projectId        String?     @unique
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  assignedTo  User?             @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  campaign    AdCampaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  client      Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project     Project?          @relation("ProjectFromLead", fields: [projectId], references: [id], onDelete: SetNull)
+  activities  LeadActivity[]
+  followUps   FollowUp[]
+  quotations  Quotation[]
+  waMessages  WhatsAppMessage[]
+  chatInquiry ChatInquiry?
+
+  @@index([stage])
+  @@index([assignedToId, stage])
+  @@index([email])
+  @@index([phone])
+  @@index([waId])
+}
+
+enum ActivityType {
+  NOTE
+  CALL
+  EMAIL
+  MEETING
+  STAGE_CHANGE
+  ASSIGNMENT
+  SYSTEM
+}
+
+model LeadActivity {
+  id        String       @id @default(uuid())
+  leadId    String
+  authorId  String?
+  type      ActivityType @default(NOTE)
+  content   String
+  createdAt DateTime     @default(now())
+
+  lead   Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+}
+
+enum FollowUpStatus {
+  PENDING
+  DONE
+  CANCELLED
+}
+
+model FollowUp {
+  id           String         @id @default(uuid())
+  leadId       String
+  assignedToId String?
+  dueAt        DateTime
+  notes        String?
+  status       FollowUpStatus @default(PENDING)
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+
+  lead       Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedTo User? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@index([status, dueAt])
+  @@index([assignedToId, status])
+}
+
+enum PeriodType {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+model SalesTarget {
+  id            String     @id @default(uuid())
+  userId        String
+  periodType    PeriodType
+  periodStart   DateTime   @db.Date
+  periodEnd     DateTime   @db.Date // exclusive
+  targetAmount  Decimal    @db.Decimal(14, 2)
+  targetDeals   Int        @default(0)
+  incentiveRate Decimal    @default(0) @db.Decimal(5, 2) // percent
+  setById       String?
+  createdAt     DateTime   @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, periodType, periodStart])
+}
+
+enum IncentiveStatus {
+  PENDING
+  APPROVED
+  PAID
+}
+
+model IncentiveRecord {
+  id          String          @id @default(uuid())
+  userId      String
+  leadId      String?
+  dealAmount  Decimal         @db.Decimal(14, 2)
+  ratePercent Decimal         @db.Decimal(5, 2)
+  amount      Decimal         @db.Decimal(14, 2)
+  status      IncentiveStatus @default(PENDING)
+  periodLabel String // e.g. 2026-12
+  createdAt   DateTime        @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+// =============================================================
+// 5. CLIENTS, REQUIREMENTS, PROJECTS & TASKS
+// =============================================================
+
+model Client {
+  id                String    @id @default(uuid())
+  companyName       String
+  contactName       String
+  email             String    @unique
+  phone             String?
+  gstin             String?
+  stateCode         String? // 2-digit GST state code; decides CGST+SGST vs IGST
+  billingAddress    String?
+  industry          String?
+  accountManagerId  String?
+  portalUserId      String?   @unique
+  domainName        String?
+  domainRenewalDate DateTime? @db.Date
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  portalUser       User?             @relation("ClientPortalUser", fields: [portalUserId], references: [id], onDelete: SetNull)
+  leads            Lead[]
+  projects         Project[]
+  quotations       Quotation[]
+  invoices         Invoice[]
+  requirementForms RequirementForm[]
+}
+
+model RequirementForm {
+  id           String         @id @default(uuid())
+  clientId     String
+  projectId    String?
+  scopeSummary String
+  deliverables String?
+  techStack    String[]
+  budget       Decimal?       @db.Decimal(14, 2)
+  targetDate   DateTime?      @db.Date
+  revision     Int            @default(1)
+  status       ApprovalStatus @default(PENDING)
+  approvedAt   DateTime?
+  createdAt    DateTime       @default(now())
+
+  client      Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  attachments Attachment[]
+
+  @@index([clientId])
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  REVIEW
+  COMPLETED
+  ON_HOLD
+  CANCELLED
+}
+
+enum ProjectHealth {
+  ON_TRACK
+  AT_RISK
+  DELAYED
+  BLOCKED
+}
+
+model Project {
+  id             String        @id @default(uuid())
+  clientId       String
+  managerId      String?
+  title          String
+  scopeSummary   String?
+  techStack      String[]
+  budget         Decimal       @default(0) @db.Decimal(14, 2)
+  status         ProjectStatus @default(PLANNING)
+  health         ProjectHealth @default(ON_TRACK)
+  startDate      DateTime?     @db.Date
+  targetDate     DateTime?     @db.Date
+  completedAt    DateTime?
+  finalInvoiceId String?       @unique // set once: guards against duplicate final billing
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  client           Client            @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  manager          User?             @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
+  sourceLead       Lead?             @relation("ProjectFromLead")
+  milestones       Milestone[]
+  tasks            Task[]
+  invoices         Invoice[]         @relation("ProjectInvoices")
+  channels         ChatChannel[]
+  requirementForms RequirementForm[]
+
+  @@index([clientId])
+  @@index([status])
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  DELIVERED
+  APPROVED
+  INVOICED
+  PAID
+}
+
+model Milestone {
+  id         String          @id @default(uuid())
+  projectId  String
+  title      String
+  amount     Decimal         @default(0) @db.Decimal(14, 2)
+  dueDate    DateTime?       @db.Date
+  status     MilestoneStatus @default(PENDING)
+  sortOrder  Int             @default(0)
+  approvedAt DateTime?
+  createdAt  DateTime        @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  REVIEW
+  COMPLETED
+}
+
+enum Priority {
+  URGENT
+  HIGH
+  MEDIUM
+  LOW
+}
+
+model Task {
+  id             String     @id @default(uuid())
+  projectId      String
+  title          String
+  description    String?
+  assignedToId   String?
+  priority       Priority   @default(MEDIUM)
+  status         TaskStatus @default(PENDING)
+  dueDate        DateTime?  @db.Date
+  estimatedHours Decimal    @default(0) @db.Decimal(6, 1)
+  loggedHours    Decimal    @default(0) @db.Decimal(6, 1)
+  completedAt    DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignedTo User?   @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, status])
+  @@index([assignedToId, status])
+}
+
+// =============================================================
+// 6. CHAT (INTERNAL vs CLIENT-VISIBLE)
+// =============================================================
+
+enum ChannelKind {
+  TEAM // company-wide or department group, staff only
+  PROJECT_INTERNAL // project team, staff only
+  PROJECT_CLIENT // project room the client can see
+  DIRECT // two people
+}
+
+model ChatChannel {
+  id        String      @id @default(uuid())
+  kind      ChannelKind
+  name      String
+  projectId String?
+  createdAt DateTime    @default(now())
+
+  project  Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  members  ChannelMember[]
+  messages Message[]
+
+  @@index([projectId])
+}
+
+/// Explicit membership: access checks are a simple lookup, not role inference.
+model ChannelMember {
+  channelId  String
+  userId     String
+  lastReadAt DateTime @default(now())
+  joinedAt   DateTime @default(now())
+
+  channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id        String    @id @default(uuid())
+  channelId String
+  senderId  String?
+  parentId  String? // thread replies
+  content   String
+  mentions  String[] // user ids
+  reactions Json? // { "👍": [userId, ...] }
+  editedAt  DateTime?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  channel     ChatChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  sender      User?        @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  attachments Attachment[]
+
+  @@index([channelId, createdAt])
+  @@index([parentId])
+}
+
+// =============================================================
+// 7. FINANCE: QUOTATIONS, INVOICES, PAYMENTS (GST)
+// =============================================================
+
+enum GstMode {
+  INTRA_STATE // CGST + SGST
+  INTER_STATE // IGST
+  EXEMPT
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  DECLINED
+  CONVERTED
+  EXPIRED
+}
+
+model Quotation {
+  id         String          @id @default(uuid())
+  number     String          @unique
+  leadId     String?
+  clientId   String?
+  issueDate  DateTime        @db.Date
+  validUntil DateTime        @db.Date
+  gstMode    GstMode         @default(INTRA_STATE)
+  subtotal   Decimal         @db.Decimal(14, 2)
+  discount   Decimal         @default(0) @db.Decimal(14, 2)
+  taxTotal   Decimal         @db.Decimal(14, 2)
+  total      Decimal         @db.Decimal(14, 2)
+  status     QuotationStatus @default(DRAFT)
+  notes      String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  lead     Lead?      @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  client   Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  items    LineItem[]
+  invoices Invoice[]
+}
+
+enum BillingType {
+  ADVANCE
+  MILESTONE
+  FINAL
+  STANDARD
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+model Invoice {
+  id            String        @id @default(uuid())
+  number        String        @unique
+  clientId      String
+  projectId     String?
+  quotationId   String?
+  milestoneId   String?
+  billingType   BillingType   @default(STANDARD)
+  issueDate     DateTime      @db.Date
+  dueDate       DateTime      @db.Date
+  gstMode       GstMode       @default(INTRA_STATE)
+  subtotal      Decimal       @db.Decimal(14, 2)
+  discount      Decimal       @default(0) @db.Decimal(14, 2)
+  cgst          Decimal       @default(0) @db.Decimal(14, 2)
+  sgst          Decimal       @default(0) @db.Decimal(14, 2)
+  igst          Decimal       @default(0) @db.Decimal(14, 2)
+  total         Decimal       @db.Decimal(14, 2)
+  amountPaid    Decimal       @default(0) @db.Decimal(14, 2)
+  status        InvoiceStatus @default(DRAFT)
+  // Snapshot of the bill-to details at issue time (legal document; must not change later)
+  billToName    String
+  billToGstin   String?
+  billToAddress String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  client    Client     @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  project   Project?   @relation("ProjectInvoices", fields: [projectId], references: [id], onDelete: SetNull)
+  quotation Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  items     LineItem[]
+  payments  Payment[]
+
+  @@index([clientId])
+  @@index([status, dueDate])
+}
+
+model LineItem {
+  id            String  @id @default(uuid())
+  invoiceId     String?
+  quotationId   String?
+  catalogItemId String?
+  description   String
+  hsnSac        String  @default("998314")
+  quantity      Decimal @default(1) @db.Decimal(10, 2)
+  unitPrice     Decimal @db.Decimal(14, 2)
+  gstRate       Decimal @default(18) @db.Decimal(5, 2)
+  amount        Decimal @db.Decimal(14, 2) // quantity * unitPrice, before tax
+  sortOrder     Int     @default(0)
+
+  invoice     Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  quotation   Quotation?   @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  catalogItem CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@index([quotationId])
+}
+
+enum PaymentMethod {
+  UPI
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  CASH
+}
+
+model Payment {
+  id           String        @id @default(uuid())
+  invoiceId    String
+  receiptNo    String        @unique
+  amount       Decimal       @db.Decimal(14, 2)
+  paidOn       DateTime      @db.Date
+  method       PaymentMethod
+  reference    String?
+  recordedById String?
+  createdAt    DateTime      @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+}
+
+// ---- Bookkeeping (cashbook, parties, catalogue, purchases) ----
+
+enum PartyType {
+  CUSTOMER
+  VENDOR
+}
+
+model Party {
+  id             String    @id @default(uuid())
+  name           String
+  type           PartyType
+  phone          String?
+  email          String?
+  gstin          String?
+  address        String?
+  openingBalance Decimal   @default(0) @db.Decimal(14, 2)
+  createdAt      DateTime  @default(now())
+
+  purchaseBills PurchaseBill[]
+  cashEntries   CashEntry[]
+
+  @@index([type])
+}
+
+model CatalogItem {
+  id           String   @id @default(uuid())
+  name         String   @unique
+  hsnSac       String   @default("998314")
+  unit         String   @default("Nos")
+  unitPrice    Decimal  @db.Decimal(14, 2)
+  gstRate      Decimal  @default(18) @db.Decimal(5, 2)
+  trackStock   Boolean  @default(false)
+  openingStock Decimal  @default(0) @db.Decimal(12, 2)
+  createdAt    DateTime @default(now())
+
+  lineItems     LineItem[]
+  purchaseItems PurchaseBillItem[]
+}
+
+enum CashEntryType {
+  INCOME
+  EXPENSE
+  PAYMENT_IN
+  PAYMENT_OUT
+}
+
+model CashEntry {
+  id           String        @id @default(uuid())
+  date         DateTime      @db.Date
+  type         CashEntryType
+  category     String
+  amount       Decimal       @db.Decimal(14, 2)
+  method       PaymentMethod @default(UPI)
+  partyId      String?
+  description  String
+  reference    String?
+  recordedById String?
+  createdAt    DateTime      @default(now())
+
+  party Party? @relation(fields: [partyId], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([type, category])
+}
+
+model PurchaseBill {
+  id         String   @id @default(uuid())
+  billNumber String
+  partyId    String
+  billDate   DateTime @db.Date
+  gstMode    GstMode  @default(INTRA_STATE)
+  subtotal   Decimal  @db.Decimal(14, 2)
+  taxTotal   Decimal  @db.Decimal(14, 2)
+  total      Decimal  @db.Decimal(14, 2)
+  amountPaid Decimal  @default(0) @db.Decimal(14, 2)
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  party Party              @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  items PurchaseBillItem[]
+
+  @@unique([partyId, billNumber])
+  @@index([billDate])
+}
+
+model PurchaseBillItem {
+  id            String  @id @default(uuid())
+  billId        String
+  catalogItemId String?
+  description   String
+  quantity      Decimal @db.Decimal(10, 2)
+  unitPrice     Decimal @db.Decimal(14, 2)
+  gstRate       Decimal @default(18) @db.Decimal(5, 2)
+  amount        Decimal @db.Decimal(14, 2)
+
+  bill        PurchaseBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  catalogItem CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
+
+  @@index([billId])
+}
+
+// =============================================================
+// 8. AI ASSISTANT, WEBSITE INQUIRIES, WHATSAPP
+// =============================================================
+
+model ServicePackage {
+  id           String   @id @default(uuid())
+  name         String   @unique
+  description  String
+  price        Decimal? @db.Decimal(14, 2) // null = quoted after discussion
+  billingNote  String?
+  deliveryTime String?
+  features     String[]
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model ChatInquiry {
+  id              String   @id @default(uuid()) // doubles as the visitor's session id
+  leadId          String?  @unique
+  transcript      Json     @default("[]")
+  details         Json     @default("{}")
+  needsHuman      Boolean  @default(false)
+  visitorMessages Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+}
+
+enum MessageDirection {
+  IN
+  OUT
+}
+
+model WhatsAppMessage {
+  id          String           @id @default(uuid())
+  leadId      String
+  direction   MessageDirection
+  body        String
+  waMessageId String?          @unique
+  status      String           @default("received") // received | sent | delivered | read | failed
+  error       String?
+  sentById    String?
+  createdAt   DateTime         @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+}
