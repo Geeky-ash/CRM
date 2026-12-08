@@ -17,12 +17,15 @@ export interface AppModule {
   label: (t: Terminology) => string;
   anyOf: Permission[];
   description: (t: Terminology) => string;
+  /** False while the module is still a placeholder; the nav marks it "Soon". */
+  ready: boolean;
   planned: string[];
 }
 
 export const MODULES: AppModule[] = [
   {
     key: 'dashboard',
+    ready: true,
     href: '/dashboard',
     label: () => 'Dashboard',
     anyOf: ['dashboard.view'],
@@ -31,6 +34,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'leads',
+    ready: true,
     href: '/leads',
     label: (t) => t.lead.many,
     anyOf: ['leads.view.own', 'leads.view.all'],
@@ -39,6 +43,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'marketing',
+    ready: false,
     href: '/marketing',
     label: () => 'Meta Ads',
     anyOf: ['marketing.view'],
@@ -47,6 +52,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'sales',
+    ready: false,
     href: '/sales',
     label: () => 'Sales Targets',
     anyOf: ['sales.targets.view'],
@@ -55,6 +61,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'clients',
+    ready: false,
     href: '/clients',
     label: (t) => t.client.many,
     anyOf: ['clients.view'],
@@ -63,6 +70,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'projects',
+    ready: false,
     href: '/projects',
     label: (t) => t.project.many,
     anyOf: ['projects.view.assigned', 'projects.view.all'],
@@ -71,6 +79,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'chat',
+    ready: false,
     href: '/chat',
     label: () => 'Chat',
     anyOf: ['chat.use'],
@@ -79,6 +88,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'hr',
+    ready: false,
     href: '/hr',
     label: () => 'HR & Attendance',
     anyOf: ['hr.self'],
@@ -87,6 +97,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'finance',
+    ready: false,
     href: '/finance',
     label: () => 'Finance',
     anyOf: ['finance.view'],
@@ -95,6 +106,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'reports',
+    ready: false,
     href: '/reports',
     label: () => 'Reports',
     anyOf: ['reports.view'],
@@ -103,6 +115,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'assistant',
+    ready: false,
     href: '/assistant',
     label: () => 'AI Assistant',
     anyOf: ['assistant.manage'],
@@ -111,6 +124,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'settings',
+    ready: true,
     href: '/settings',
     label: () => 'Settings',
     anyOf: ['users.manage', 'settings.manage'],
@@ -119,6 +133,7 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'portal',
+    ready: false,
     href: '/portal',
     label: () => 'My Account',
     anyOf: ['portal.use'],

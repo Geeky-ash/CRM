@@ -13,6 +13,7 @@ const PUBLIC_PREFIXES = [
   '/api/webhooks/',
   '/api/public/',
   '/chat',
+  '/landing/',
 ];
 
 function isPublic(pathname: string) {
@@ -51,6 +52,10 @@ export async function middleware(request: NextRequest) {
 
   // Cheap signature check here; handlers re-check the user, role and token version.
   const session = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);
+  // Visitors without a session see the public landing page at the root; signed-in people go to the app.
+  if (!session && pathname === '/') {
+    return securityHeaders(NextResponse.rewrite(new URL('/landing/index.html', request.url)));
+  }
   if (!session) {
     if (isApi) return securityHeaders(NextResponse.json({ ok: false, error: 'Please sign in.' }, { status: 401 }));
     const login = new URL('/login', request.url);

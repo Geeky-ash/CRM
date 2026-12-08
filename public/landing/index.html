@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="solid" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CRM: a CRM for Indian small businesses, set up for your trade</title>
+<meta name="description" content="Sign up, pick agency, real estate, education or trading, and start with a pipeline, fields and record names made for that work. Free for 14 days.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CRM for Indian small businesses">
+<meta property="og:description" content="Pick your trade at sign-up and start with its pipeline, fields and record names. Free for 14 days.">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/landing/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff">
+<!-- <link rel="canonical" href="https://[the product's domain]/"> : add once the domain is known -->
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/landing/assets/system.css">
+<link rel="stylesheet" href="/landing/assets/ui/cards.css">
+<link rel="stylesheet" href="/landing/assets/motion/motion.css">
+<link rel="stylesheet" href="/landing/assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="/landing/assets/layout/layout.css">
+<link rel="stylesheet" href="/landing/assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #ffffff; --p-surface: #f4f4f4; --p-ink: #111111; --p-muted: #6b6b6b;
+  --p-accent: #1a4be0; --p-accent-ink: #ffffff; --p-action: #1a4be0; --p-action-ink: #ffffff;
+  --p-inv-bg: #111111; --p-inv-surface: #1e1e1e; --p-inv-ink: #ffffff; --p-inv-muted: #9a9a9a;
+  --p-inv-accent: #ffffff; --p-inv-accent-ink: #111111; --p-inv-action: #ffffff; --p-inv-action-ink: #111111;
+  --font-display: "Geist", system-ui, sans-serif;
+  --font-text: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.045em;
+}
+</style>
+<link rel="stylesheet" href="/landing/assets/moments/marquee-row/moment.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="/landing/assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="/landing/assets/moments/moments.js">
+<link rel="modulepreload" href="/landing/assets/moments/lib.js">
+<link rel="modulepreload" href="/landing/assets/moments/marquee-row/moment.js">
+<!-- page CSS: only what sits inside a visual (the CRM's own screens, drawn as live HTML) and one --p-h per card group -->
+<style>
+.hero--centred .hero__lead { color: var(--ink); }
+/* the big name in the close: room for its caps */
+#contact .close__word { line-height: 1.1; }
+
+/* the CRM window in the hero: the enquiry list beside the open enquiry, in the app's own words */
+.w { background: #fff; color: #16181a; border-radius: 12px; overflow: hidden; font: 400 14px/1.4 var(--font-text); text-align: left;
+     box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 24px 60px -28px rgb(0 0 0 / .45); }
+.w__bar { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px; border-bottom: 1px solid rgb(0 0 0 / .07); font-size: 13px; color: #5d6268; }
+.w__bar b { color: #16181a; font-weight: 500; } .w__bar .sp { flex: 1; }
+.w__logo { width: 18px; height: 18px; border-radius: 5px; background: #2952e3; color: #fff; display: grid; place-items: center; font: 600 11px/1 var(--font-text); }
+.w__body { display: grid; grid-template-columns: 300px 1fr; min-height: 420px; }
+.list { border-right: 1px solid rgb(0 0 0 / .07); padding: 10px; display: grid; align-content: start; gap: 2px; }
+.list .q { height: 32px; margin-bottom: 6px; border-radius: 8px; background: #f3f4f6; display: flex; align-items: center; padding: 0 10px; color: #6b7076; font-size: 13px; }
+.list .t { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+.list .t.is-on { background: #eef3ff; }
+.list .t b { font-weight: 500; color: #16181a; } .list .t time { color: #6b7076; }
+.list .t span { grid-column: 1 / -1; color: #5d6268; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.open { padding: 16px 20px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.open__head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.open__head b { font: 500 16px/1.3 var(--font-text); } .open__head span { color: #5d6268; font-size: 13px; }
+.stages { display: flex; gap: 4px; flex-wrap: wrap; }
+.stages i { font-style: normal; font-size: 12px; padding: 3px 8px; border-radius: 99px; background: #f1f2f4; color: #5d6268; white-space: nowrap; }
+.stages i.done { background: #e4ecff; color: #1a4be0; }
+.stages i.now { background: #1a4be0; color: #fff; }
+.fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; font-size: 13px; }
+.fields span { display: grid; color: #6b7076; } .fields b { font-weight: 500; color: #16181a; }
+.note { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #3d4247; padding: 8px 10px; border-radius: 8px; background: #f6f7f9; }
+.note::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #1a4be0; flex: none; }
+@media (max-width: 1023px) { .w__body { grid-template-columns: 220px 1fr; } }
+@media (max-width: 639px) {
+  .w__body { grid-template-columns: 1fr; min-height: 0; } .list { display: none; }
+  .w__bar .sp ~ span { display: none; } .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .open [data-step]:last-child { display: none; }
+}
+
+/* the four setups: each panel shows that trade's own pipeline and one record with its fields */
+#setups .panel { --p-h: 300px; }
+.pipe { background: #fff; color: #16181a; border-radius: 12px; padding: 14px 16px; font: 400 13px/1.4 var(--font-text);
+        box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 20px 40px -24px rgb(0 0 0 / .35); display: grid; gap: 12px; }
+.pipe__name { font-weight: 500; font-size: 14px; }
+.pipe__rec { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid #eef0f2; }
+.pipe__rec b { font-weight: 500; } .pipe__rec span { color: #5d6268; }
+@media (max-width: 639px) { #setups .panel { --p-h: 168px; } }
+
+/* the two split pictures: square from 1024 so each fills its screen beside the words */
+@media (min-width: 1024px) { #words .frame--split { --ratio: 86%; } #team .frame--split { --ratio: 100%; } }
+
+/* the rename screen in Settings */
+.rename { background: #fff; color: #16181a; border-radius: 12px; padding: 18px 20px; font: 400 13px/1.4 var(--font-text);
+          box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 20px 40px -24px rgb(0 0 0 / .35); display: grid; gap: 12px; }
+.rename h4 { margin: 0; font: 500 14px/1.3 var(--font-text); }
+.rename__row { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 10px; align-items: center; }
+.rename__row > span:first-child { color: #6b7076; }
+.rename__in { border: 1px solid #d6d9de; border-radius: 8px; padding: 7px 10px; background: #fff; }
+.rename__in.is-on { border-color: #1a4be0; box-shadow: 0 0 0 3px #dbe6fe; }
+@media (max-width: 639px) { .rename__row { grid-template-columns: 90px 1fr; } .rename__row > :last-child { display: none; } }
+
+/* the sign-up screen beside the questions */
+.signup { margin-top: var(--s-6); background: #fff; color: #16181a; border-radius: 12px; padding: 16px 18px; font: 400 13px/1.4 var(--font-text);
+          box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 20px 40px -24px rgb(0 0 0 / .3); display: grid; gap: 10px; }
+.signup h4 { margin: 0; font: 500 14px/1.3 var(--font-text); }
+.signup__row { display: grid; grid-template-columns: 80px 1fr; gap: 10px; align-items: center; }
+.signup__row > span:first-child { color: #6b7076; }
+.signup__in { background: #f1f2f4; border-radius: 6px; padding: 6px 10px; }
+.signup__trades { display: flex; flex-wrap: wrap; gap: 4px; }
+.signup__trades i { font-style: normal; padding: 4px 9px; border-radius: 99px; background: #f1f2f4; color: #5d6268; }
+.signup__trades i.on { background: #1a4be0; color: #fff; }
+
+/* the team screen */
+.team { background: #fff; color: #16181a; border-radius: 12px; overflow: hidden; font: 400 13px/1.4 var(--font-text);
+        box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 24px 60px -28px rgb(0 0 0 / .45); }
+.team__head { padding: 14px 18px; border-bottom: 1px solid #eef0f2; display: grid; gap: 10px; }
+.team__head h4 { margin: 0; font: 500 14px/1.3 var(--font-text); } .team__head p { margin: 0; color: #6b7076; }
+.team__invite { display: grid; grid-template-columns: 1fr 120px auto; gap: 8px; }
+.team__invite span { background: #f1f2f4; border-radius: 6px; padding: 7px 10px; color: #6b7076; }
+.team__invite span:last-child { background: #e4ecff; color: #1a4be0; font-weight: 500; }
+.team__row { display: grid; grid-template-columns: 1fr 130px 90px; gap: 10px; padding: 11px 18px; border-bottom: 1px solid #f1f2f4; align-items: center; }
+.team__row b { display: block; font-weight: 500; } .team__row small { color: #6b7076; font-size: 13px; }
+.team__role { background: #f1f2f4; border-radius: 6px; padding: 5px 9px; }
+.team__row .off { color: #6b7076; }
+@media (max-width: 639px) { .team__invite { grid-template-columns: 1fr auto; } .team__invite span:nth-child(2) { display: none; } .team__row { grid-template-columns: 1fr 110px; } .team__row > :last-child { display: none; } }
+</style>
+</head>
+<body>
+<!-- type: software
+     deal: hero centred, nav nav-centre (nav-cards dealt again: no photographs), close close-word, footer footer-dark,
+           rhythm surface-pairs, buttons solid, mark arc, grounds none, effect grain-gradient (the hero frame)
+     palette: white-link-blue (the first, white-mint-tiles, clashes with the product's own blue logo), type geist
+     moments: marquee-row in #words -->
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="arc" aria-hidden="true"></span>CRM</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#setups">Setups <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">Trades</p>
+              <a href="#setups">IT and digital agencies<span>Leads to signed projects</span></a>
+              <a href="#setups">Real estate<span>Enquiries to site visits</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">More trades</p>
+              <a href="#setups">Education and coaching<span>Enquiries to enrolments</span></a>
+              <a href="#setups">Services and trading<span>Leads to quotations and orders</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#words">Wording</a></div>
+      <div class="nav__item"><a class="nav__link" href="#team">Team</a></div>
+      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" href="/login">Sign in</a>
+      <a class="btn btn--primary" href="/signup">Start a free trial</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__c">
+        <a class="pill" href="#setups"><span>Four trade setups</span><span class="muted">See what each includes</span></a>
+        <h1 id="hero-h" aria-label="CRM for Indian small businesses">CRM for Indian small businesses</h1>
+        <p class="hero__lead">Pick your trade at sign-up and your pipeline, fields and record names come ready for it. Free for 14 days for up to 10 people.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="/signup">Start a free trial</a><a class="btn btn--secondary" href="/login">Sign in to your company</a></div>
+      </div>
+      <div class="hero__window" data-fx="grain-gradient" data-fx-seed="11" role="img" aria-label="The CRM's enquiry list for a real estate company, with one enquiry open and moving from site visit scheduled to site visit done">
+        <div class="ly-piece w" aria-hidden="true">
+          <div class="w__bar"><span class="w__logo">S</span><span><b>Skyline Realty</b> · Enquiries</span><span class="sp"></span><span>6 open · ₹6,29,00,000</span></div>
+          <div class="w__body">
+            <div class="list">
+              <div class="q">Search enquiries</div>
+              <div class="t is-on"><b>Kavya Reddy</b><time>Today</time><span>Apartment · 3 BHK · Whitefield</span></div>
+              <div class="t"><b>Sunil Deshmukh</b><time>Mon</time><span>Plot · site visit done</span></div>
+              <div class="t"><b>Ananya Iyer</b><time>Mon</time><span>Villa · site visit scheduled</span></div>
+              <div class="t"><b>Farhan Shaikh</b><time>Sun</time><span>Apartment · 1 BHK · contacted</span></div>
+              <div class="t"><b>Ravi Kumar</b><time>Sat</time><span>Apartment · new enquiry</span></div>
+            </div>
+            <div class="open" data-ly-steps="900">
+              <div class="open__head"><b>Kavya Reddy</b><span>From a 99acres listing · owner Meera Kapoor</span></div>
+              <div class="stages"><i class="done">New enquiry</i><i class="done">Contacted</i><i class="done">Site visit scheduled</i><i class="now">Site visit done</i><i>Negotiation</i><i>Booked</i></div>
+              <div class="fields"><span>Property type<b>Apartment</b></span><span>Configuration<b>3 BHK</b></span><span>Budget<b>₹99,00,000</b></span></div>
+              <div class="note" data-step>Moved to site visit done by Meera Kapoor</div>
+              <div class="note" data-step>Follow-up set for Friday, 11:00 · call about the 9th-floor unit</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section g2" id="setups" aria-labelledby="setups-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="setups-h">Four ready-made CRM templates. <span class="muted">Each brings its own stages, fields and record names.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6">
+            <h3>Tracks agency leads to signed projects</h3>
+            <p>Stages run from requirements to proposal sent and won. Each lead keeps its budget range and timeline.</p>
+            <div class="panel" data-fx="grain-gradient" data-fx-seed="21">
+              <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:48px;--ay-sm:16px">
+                <div class="pipe" role="img" aria-label="An agency pipeline with one lead at proposal sent">
+                  <div class="pipe__name">Leads · IT and digital agency</div>
+                  <div class="stages"><i class="done">New</i><i class="done">Requirements</i><i class="now">Proposal sent</i><i>Negotiation</i><i>Won</i></div>
+                  <div class="pipe__rec"><b>Website rebuild for a clinic chain</b><span>Service: web development · Budget: ₹2L to 10L · Timeline: 8 weeks</span></div>
+                </div>
+              </div></div>
+            </div>
+          </article>
+          <article class="card card--row card--open span-6">
+            <h3>Takes enquiries to site visits and bookings</h3>
+            <p>Every enquiry records the BHK configuration and budget, and a won enquiry becomes a booking.</p>
+            <div class="panel" data-fx="grain-gradient" data-fx-seed="22">
+              <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:48px;--ay-sm:16px">
+                <div class="pipe" role="img" aria-label="A real estate pipeline with one enquiry at site visit scheduled">
+                  <div class="pipe__name">Enquiries · Real estate</div>
+                  <div class="stages"><i class="done">New enquiry</i><i class="done">Contacted</i><i class="now">Site visit scheduled</i><i>Booked</i></div>
+                  <div class="pipe__rec"><b>Villa, 4 BHK+</b><span>Purpose: own use · Location: Sarjapur Road · Site visit: Saturday</span></div>
+                </div>
+              </div></div>
+            </div>
+          </article>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3>Runs admissions for coaching businesses</h3>
+          <p>Counselling and a demo class sit between the first call and the fee. A parent's phone sits on each record.</p>
+          <div class="panel" data-fx="grain-gradient" data-fx-seed="23">
+            <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:48px;--ay-sm:16px">
+              <div class="pipe" role="img" aria-label="A coaching pipeline with one student at demo class">
+                <div class="pipe__name">Enquiries · Education and coaching</div>
+                <div class="stages"><i class="done">Enquiry</i><i class="done">Counselling</i><i class="now">Demo class</i><i>Application</i><i>Enrolled</i></div>
+                <div class="pipe__rec"><b>Class 12 science, weekend batch</b><span>Qualification: Class 11 · Batch: weekend · Parent's phone saved</span></div>
+              </div>
+            </div></div>
+          </div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3>Sends quotations for trading businesses</h3>
+          <p>A quotation stage comes before negotiation, and each customer keeps their credit days.</p>
+          <div class="panel" data-fx="grain-gradient" data-fx-seed="24">
+            <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:48px;--ay-sm:16px">
+              <div class="pipe" role="img" aria-label="A trading pipeline with one lead at quotation sent">
+                <div class="pipe__name">Leads · Services and trading</div>
+                <div class="stages"><i class="done">New</i><i class="done">Contacted</i><i class="now">Quotation sent</i><i>Negotiation</i><i>Won</i></div>
+                <div class="pipe__rec"><b>Packaging film, 2,400 rolls</b><span>Product: BOPP film · Quantity: 2,400 · Credit days: 30</span></div>
+              </div>
+            </div></div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="words" aria-labelledby="words-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="words-h">Your own words on every CRM screen</h2>
+          <p class="t-lead">Call them leads, enquiries or students. Rename them in Settings and the menus, lists and buttons follow, for your company only.</p>
+          <p>Add fields of your own in eleven types, from money and dates to drop-downs, and pick which ones show in the list.</p>
+        </div>
+        <div class="frame frame--split frame--lit span-6 start-7">
+                      <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:460px;--ax:max(24px, 50% - 230px);--ay:48px;--ay-sm:16px">
+              <div class="rename" role="img" aria-label="The rename screen in Settings, with Lead renamed to Enquiry and Client renamed to Buyer">
+                <h4>Settings · Company · What you call things</h4>
+                <div class="rename__row"><span>Lead</span><span class="rename__in is-on">Enquiry</span><span class="rename__in">Enquiries</span></div>
+                <div class="rename__row"><span>Client</span><span class="rename__in">Buyer</span><span class="rename__in">Buyers</span></div>
+                <div class="rename__row"><span>Project</span><span class="rename__in">Booking</span><span class="rename__in">Bookings</span></div>
+                <div class="rename__row"><span>Task</span><span class="rename__in">Task</span><span class="rename__in">Tasks</span></div>
+              </div>
+            </div></div>
+        </div>
+      </div>
+      <div data-moment="marquee-row" data-moment-opts='{"speed": 32}' style="margin-top: var(--s-8)">
+        <ul class="mo-mq__track"><li>Leads</li><li>Enquiries</li><li>Students</li><li>Buyers</li><li>Customers</li><li>Clients</li><li>Bookings</li><li>Enrolments</li><li>Orders</li><li>Projects</li><li>Site visits</li><li>Demo classes</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="team" aria-labelledby="team-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="team-h">Invite your team and set what each role sees</h2>
+          <p class="t-lead">Send an invite link with a role attached. Sales see their own enquiries, admins see everything, and a disabled login stops working on its next click.</p>
+          <p>Eight roles, from admin to client. Client logins use no seat. One person can belong to several companies, with a different role in each, and switch between them from the sidebar.</p>
+          <p><a class="link" href="#questions">Read how company data is kept apart</a></p>
+        </div>
+        <div class="frame frame--split frame--lit span-6 start-7">
+                      <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:520px;--ax:max(24px, 50% - 260px);--ay:48px;--ay-sm:16px">
+              <div class="team" role="img" aria-label="The team screen: an invite form, and three people with their roles">
+                <div class="team__head">
+                  <h4>Settings · Team</h4>
+                  <p>4 of 10 team seats used. Client logins do not use a seat.</p>
+                  <div class="team__invite"><span>Email address</span><span>Sales</span><span>Create invite link</span></div>
+                </div>
+                <div class="team__row"><span><b>Meera Kapoor</b><small>Owner</small></span><span class="team__role">Admin</span><span>Today</span></div>
+                <div class="team__row"><span><b>Arjun Menon</b><small>Site sales</small></span><span class="team__role">Sales</span><span>Yesterday</span></div>
+                <div class="team__row"><span><b>Neha Joshi</b><small>Accounts</small></span><span class="team__role">Finance</span><span>Mon</span></div>
+                <div class="team__row"><span><b>Rahul Verma</b><small>Marketing</small></span><span class="team__role">Ads Manager</span><span class="off">Never</span></div>
+              </div>
+            </div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="questions" aria-labelledby="questions-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="questions-h">Questions</h2>
+          <p class="t-lead">What people ask before they sign their company up.</p>
+          <div class="signup" role="img" aria-label="The sign-up screen: company name, country India, and the trade picker set to real estate">
+            <h4>Create your workspace</h4>
+            <div class="signup__row"><span>Company</span><span class="signup__in">Skyline Realty</span></div>
+            <div class="signup__row"><span>Country</span><span class="signup__in">India · ₹ INR · IST</span></div>
+            <div class="signup__row"><span>Trade</span><span class="signup__trades"><i>Agency</i><i class="on">Real estate</i><i>Education</i><i>Trading</i></span></div>
+          </div>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>What is ready in the CRM today?</h3><p>Leads, pipelines, follow-up reminders, custom fields and team roles. GST invoices, WhatsApp, projects and HR are being built.</p></div>
+          <div class="faq__item"><h3>Is each business's data kept apart?</h3><p>Yes. Every record is tagged with your company, and people from another company can never open it.</p></div>
+          <div class="faq__item"><h3>Can a business change its stages later?</h3><p>Yes, in Settings. A stage that still holds records stays until you move them out.</p></div>
+          <div class="faq__item"><h3>Do amounts show in Indian rupees?</h3><p>Yes, grouped in lakh and crore. Dates follow your company's time zone.</p></div>
+          <div class="faq__item"><h3>Is a card needed to start the CRM trial?</h3><p>No. Sign-up asks for your name, email, company and trade.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <div class="section-head--split">
+        <div><h2 id="close-h">Set up your company's CRM today</h2><p class="t-lead">Free for 14 days for up to 10 people, with every module switched on.</p></div>
+        <a class="btn btn--primary" href="/signup">Start a free trial<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+      </div>
+      <p class="close__word" aria-hidden="true">CRM</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><span class="mark" data-mark="arc" aria-hidden="true"></span>CRM</a>
+          <p class="footer__lede">A CRM set up for your trade.</p>
+        </div>
+        <div class="span-2 footer__col"><h3>Setups</h3><ul><li><a href="#setups">Four trades</a></li><li><a href="#words">Wording and fields</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Team</h3><ul><li><a href="#team">Roles and invites</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Questions</h3><ul><li><a href="#questions">What is ready</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Account</h3><ul><li><a href="/login">Sign in</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 CRM</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="/landing/assets/system.js"></script>
+<script type="module" src="/landing/assets/motion/motion.js"></script>
+<script type="module" src="/landing/assets/layout/layout.js"></script>
+</body>
+</html>

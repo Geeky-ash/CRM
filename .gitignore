@@ -10,3 +10,6 @@ next-env.d.ts
 !.env.example
 npm-debug.log*
 .DS_Store
+
+# taste-skill working files (deal history, shots, browser profile)
+.taste-skill/

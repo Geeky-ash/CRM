@@ -13,6 +13,8 @@ Ready-made setups for four kinds of business, picked at sign-up:
 
 After sign-up, a company can change all of this in **Settings**: rename records, edit pipeline stages, add custom fields, switch modules on or off.
 
+**Public page:** visitors without a session see the landing page at `/` (a static page in `public/landing/`, served by a rewrite in `src/middleware.ts`); signed-in people go straight to their first module. Its copy only claims what is built; the paid plan prices in `src/lib/plans.ts` are placeholders and are not shown there.
+
 **Status:** sign-up, invitations, company switching, settings, permissions, the background worker and the **Leads** module work end to end. The other modules are placeholders that list what they will do (see `src/lib/modules.ts`). The analysis of the earlier `smartindia-crm` codebase this replaces is in [REPO_ANALYSIS.md](REPO_ANALYSIS.md).
 
 ## Stack
@@ -66,7 +68,8 @@ With Docker: `docker compose up --build` (Postgres, web and worker).
 ```
 prisma/schema.prisma        data model (Decimal money, @db.Date dates, organizationId everywhere)
 prisma/migrations/          migration history; never use `db push` in production
-src/middleware.ts           session check, CSRF origin check, security headers
+src/middleware.ts           session check, CSRF origin check, security headers, landing rewrite
+public/landing/             the public landing page (static HTML with its own design kit)
 src/lib/tenant-db.ts        company-scoped Prisma client
 src/lib/auth.ts             getAuth / requirePermission / requireModuleApi / requireModule
 src/lib/orgs.ts             createOrganization: applies an industry template

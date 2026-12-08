@@ -65,7 +65,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title={terms.lead.many}
-        description={hasPermission(auth.role, 'leads.view.all') ? `All ${terms.lead.many.toLowerCase()}` : `${terms.lead.many} assigned to you`}
+        description={
+          hasPermission(auth.role, 'leads.view.all') ? `All ${terms.lead.many.toLowerCase()}` : `${terms.lead.many} assigned to you`
+        }
       />
 
       {hasPermission(auth.role, 'leads.create') && (
@@ -86,68 +88,101 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         ))}
       </div>
 
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Contact</th>
-              <th className="px-4 py-3">Stage</th>
-              {columns.map((c) => (
-                <th key={c.key} className="px-4 py-3">
-                  {c.label}
-                </th>
-              ))}
-              <th className="px-4 py-3">Source</th>
-              <th className="px-4 py-3 text-right">Value</th>
-              <th className="px-4 py-3">Owner</th>
-              <th className="px-4 py-3">Created</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {leads.length === 0 && (
-              <tr>
-                <td colSpan={7 + columns.length} className="px-4 py-10 text-center text-slate-500">
-                  No {terms.lead.many.toLowerCase()} yet.
-                </td>
-              </tr>
-            )}
-            {leads.map((lead) => {
-              const custom = (lead.customFields ?? {}) as Record<string, unknown>;
-              return (
-                <tr key={lead.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3">
-                    <div className="font-medium">{lead.name}</div>
-                    {lead.company && <div className="text-xs text-slate-500">{lead.company}</div>}
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">
-                    <div>{lead.phone}</div>
-                    <div className="text-xs">{lead.email}</div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={
-                        lead.stage.kind === 'WON' ? 'text-emerald-700' : lead.stage.kind === 'LOST' ? 'text-slate-400' : undefined
-                      }
-                    >
-                      {lead.stage.name}
-                    </span>
-                  </td>
+      {leads.length === 0 ? (
+        <div className="card px-6 py-12 text-center">
+          <p className="font-medium text-slate-800">
+            {stage ? `Nothing in “${stage.name}” right now.` : `No ${terms.lead.many.toLowerCase()} yet.`}
+          </p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+            {stage
+              ? 'Pick another stage above, or move a record here from its row.'
+              : `Add your first ${terms.lead.one.toLowerCase()} with the button above. Each one moves through your pipeline stages, which you can change in Settings.`}
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Phones: one card per record instead of a sideways-scrolling table. */}
+          <ul className="space-y-2 md:hidden">
+            {leads.map((lead) => (
+              <li key={lead.id} className="card p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{lead.name}</div>
+                    <div className="text-sm text-slate-500">{lead.phone ?? lead.email}</div>
+                  </div>
+                  <div className="text-right text-sm font-medium tabular-nums">{money(lead.dealValue)}</div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                  <span className={lead.stage.kind === 'WON' ? 'font-medium text-emerald-700' : 'font-medium text-slate-700'}>
+                    {lead.stage.name}
+                  </span>
+                  {columns.map((c) => {
+                    const v = show(c.type, ((lead.customFields ?? {}) as Record<string, unknown>)[c.key]);
+                    return v ? <span key={c.key}>{v}</span> : null;
+                  })}
+                  <span>{lead.assignedTo?.name ?? 'Unassigned'}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <div className="card hidden overflow-x-auto md:block">
+            <table className="w-full text-sm">
+              <thead className="whitespace-nowrap border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3">Stage</th>
                   {columns.map((c) => (
-                    <td key={c.key} className="px-4 py-3 text-slate-600">
-                      {show(c.type, custom[c.key])}
-                    </td>
+                    <th key={c.key} className="px-4 py-3">
+                      {c.label}
+                    </th>
                   ))}
-                  <td className="px-4 py-3 text-slate-600">{SOURCE_LABELS[lead.source]}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{money(lead.dealValue)}</td>
-                  <td className="px-4 py-3 text-slate-600">{lead.assignedTo?.name ?? 'Unassigned'}</td>
-                  <td className="px-4 py-3 text-slate-600">{formatDate(lead.createdAt, org.timezone)}</td>
+                  <th className="px-4 py-3">Source</th>
+                  <th className="px-4 py-3 text-right">Value</th>
+                  <th className="px-4 py-3">Owner</th>
+                  <th className="px-4 py-3">Created</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {leads.map((lead) => {
+                  const custom = (lead.customFields ?? {}) as Record<string, unknown>;
+                  return (
+                    <tr key={lead.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <div className="font-medium">{lead.name}</div>
+                        {lead.company && <div className="text-xs text-slate-500">{lead.company}</div>}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        <div>{lead.phone}</div>
+                        <div className="text-xs">{lead.email}</div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <span
+                          className={
+                            lead.stage.kind === 'WON' ? 'text-emerald-700' : lead.stage.kind === 'LOST' ? 'text-slate-400' : undefined
+                          }
+                        >
+                          {lead.stage.name}
+                        </span>
+                      </td>
+                      {columns.map((c) => (
+                        <td key={c.key} className="px-4 py-3 text-slate-600">
+                          {show(c.type, custom[c.key])}
+                        </td>
+                      ))}
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{SOURCE_LABELS[lead.source]}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right">{money(lead.dealValue)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{lead.assignedTo?.name ?? 'Unassigned'}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDate(lead.createdAt, org.timezone)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {pages > 1 && (
         <div className="mt-4 flex items-center justify-end gap-2 text-sm">

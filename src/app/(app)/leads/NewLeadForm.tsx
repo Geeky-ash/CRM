@@ -1,8 +1,9 @@
 'use client';
 
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useSave } from '@/components/useSave';
+import { useShake } from '@/components/useShake';
 
 interface FieldDef {
   key: string;
@@ -31,6 +32,16 @@ export function NewLeadForm(props: {
 }) {
   const [open, setOpen] = useState(false);
   const { run, pending, error, fieldErrors } = useSave();
+  const actions = useShake<HTMLDivElement>();
+  const firstField = useRef<HTMLInputElement>(null);
+  const panelId = useId();
+  const hasError = Boolean(error) || Object.keys(fieldErrors).length > 0;
+
+  function toggle(next: boolean) {
+    setOpen(next);
+    // Focus the first field once the panel is no longer inert.
+    if (next) requestAnimationFrame(() => firstField.current?.focus());
+  }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,98 +64,105 @@ export function NewLeadForm(props: {
     if (created) {
       formEl.reset();
       setOpen(false);
+    } else {
+      actions.shake();
     }
-  }
-
-  if (!open) {
-    return (
-      <div className="mb-4">
-        <button className="btn-primary" onClick={() => setOpen(true)}>
-          <Plus className="h-4 w-4" /> New {props.term.toLowerCase()}
-        </button>
-      </div>
-    );
   }
 
   const err = (name: string) => fieldErrors[name]?.[0] && <span className="text-xs text-rose-600">{fieldErrors[name][0]}</span>;
 
   return (
-    <form onSubmit={onSubmit} className="card mb-6 grid gap-4 p-5 sm:grid-cols-2">
-      <label className="block">
-        <span className="text-sm font-medium">Name *</span>
-        <input name="name" required className="input mt-1" />
-        {err('name')}
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium">Company</span>
-        <input name="company" className="input mt-1" />
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium">Email</span>
-        <input name="email" type="email" className="input mt-1" />
-        {err('email')}
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium">Phone</span>
-        <input name="phone" className="input mt-1" />
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium">Value ({props.currency})</span>
-        <input name="dealValue" inputMode="decimal" placeholder="0" className="input mt-1" />
-        {err('dealValue')}
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium">Source</span>
-        <select name="source" className="input mt-1" defaultValue="MANUAL">
-          {props.sources.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium">Stage</span>
-        <select name="stageId" className="input mt-1" defaultValue={props.stages[0]?.id}>
-          {props.stages.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {props.members.length > 0 && (
-        <label className="block">
-          <span className="text-sm font-medium">Owner</span>
-          <select name="assignedToId" className="input mt-1" defaultValue="">
-            <option value="">Auto-assign</option>
-            {props.members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
+    <div className="t-acc mb-4" data-open={String(open)}>
+      <button className="btn-primary" aria-expanded={open} aria-controls={panelId} onClick={() => toggle(!open)}>
+        <Plus className="h-4 w-4" /> New {props.term.toLowerCase()}
+      </button>
+      <div className="t-acc-panel" id={panelId} inert={!open}>
+        <div className="t-acc-panel-inner">
+          <form
+            onSubmit={onSubmit}
+            onInvalidCapture={() => actions.shake()}
+            className={`t-input-wrap card mt-4 mb-2 grid gap-4 p-5 sm:grid-cols-2 ${hasError ? 'is-error' : ''}`}
+          >
+            <label className="block">
+              <span className="text-sm font-medium">Name *</span>
+              <input ref={firstField} name="name" required className="input mt-1" />
+              {err('name')}
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">Company</span>
+              <input name="company" className="input mt-1" />
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">Email</span>
+              <input name="email" type="email" className="input mt-1" />
+              {err('email')}
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">Phone</span>
+              <input name="phone" className="input mt-1" />
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">Value ({props.currency})</span>
+              <input name="dealValue" inputMode="decimal" placeholder="0" className="input mt-1" />
+              {err('dealValue')}
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">Source</span>
+              <select name="source" className="input mt-1" defaultValue="MANUAL">
+                {props.sources.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">Stage</span>
+              <select name="stageId" className="input mt-1" defaultValue={props.stages[0]?.id}>
+                {props.stages.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {props.members.length > 0 && (
+              <label className="block">
+                <span className="text-sm font-medium">Owner</span>
+                <select name="assignedToId" className="input mt-1" defaultValue="">
+                  <option value="">Auto-assign</option>
+                  {props.members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {props.fields.map((f) => (
+              <CustomInput key={f.key} def={f} error={err(`customFields.${f.key}`)} />
             ))}
-          </select>
-        </label>
-      )}
 
-      {props.fields.map((f) => (
-        <CustomInput key={f.key} def={f} error={err(`customFields.${f.key}`)} />
-      ))}
-
-      <label className="block sm:col-span-2">
-        <span className="text-sm font-medium">Requirements / notes</span>
-        <textarea name="requirements" rows={3} className="input mt-1" />
-      </label>
-      {error && <p className="text-sm text-rose-600 sm:col-span-2">{error}</p>}
-      <div className="flex gap-2 sm:col-span-2">
-        <button type="submit" className="btn-primary" disabled={pending}>
-          {pending ? 'Saving…' : `Create ${props.term.toLowerCase()}`}
-        </button>
-        <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
-          Cancel
-        </button>
+            <label className="block sm:col-span-2">
+              <span className="text-sm font-medium">Requirements / notes</span>
+              <textarea name="requirements" rows={3} className="input mt-1" />
+            </label>
+            <p className="t-error-msg text-sm text-rose-600 sm:col-span-2" role="alert">
+              {error}
+            </p>
+            <div ref={actions.ref} className="t-input flex gap-2 sm:col-span-2">
+              <button type="submit" className="btn-primary" disabled={pending}>
+                {pending ? 'Saving…' : `Create ${props.term.toLowerCase()}`}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => toggle(false)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
-    </form>
+    </div>
   );
 }
 

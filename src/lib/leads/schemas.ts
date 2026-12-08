@@ -50,7 +50,8 @@ export const CreateLeadSchema = z
     phone: optionalText(30),
     source: z.enum(LeadSource).default('MANUAL'),
     requirements: optionalText(5000),
-    dealValue: money.optional().or(z.literal('').transform(() => undefined)),
+    // Preprocess rather than `.or('')`, so a bad amount reports the money message, not a generic union error.
+    dealValue: z.preprocess((v) => (v === '' ? undefined : v), money.optional()),
     stageId: z.string().uuid().optional(),
     assignedToId: z.string().uuid().optional().or(z.literal('').transform(() => undefined)),
     customFields,

@@ -12,14 +12,15 @@ interface Member {
   role: string;
   designation: string | null;
   status: string;
-  lastLoginAt: string | null;
+  /** Already formatted on the server, so server and browser render the same text. */
+  lastSignIn: string | null;
 }
 
 interface Invite {
   id: string;
   email: string;
   role: string;
-  expiresAt: string;
+  expires: string;
 }
 
 export function TeamPanel(props: {
@@ -93,8 +94,9 @@ export function TeamPanel(props: {
               <li key={i.id} className="flex items-center justify-between py-2">
                 <span>
                   {i.email} · <span className="text-slate-500">{roleLabel(i.role)}</span>
+                  <span className="ml-2 text-xs text-slate-400">pending, link expires {i.expires}</span>
                 </span>
-                <button className="text-xs text-rose-600 hover:underline" onClick={() => run(`/api/invitations/${i.id}`, 'DELETE')}>
+                <button className="rounded px-1 text-xs text-rose-600 hover:underline" disabled={pending} onClick={() => run(`/api/invitations/${i.id}`, 'DELETE')}>
                   Revoke
                 </button>
               </li>
@@ -138,7 +140,7 @@ export function TeamPanel(props: {
                       ))}
                     </select>
                   </td>
-                  <td className="px-4 py-3 text-slate-500">{m.lastLoginAt ? new Date(m.lastLoginAt).toLocaleDateString() : 'Never'}</td>
+                  <td className="px-4 py-3 text-slate-500">{m.lastSignIn ?? 'Never'}</td>
                   <td className="px-4 py-3 text-right">
                     {!self && (
                       <button

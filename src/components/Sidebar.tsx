@@ -41,6 +41,7 @@ export interface NavItem {
   href: string;
   label: string;
   key: ModuleKey;
+  ready: boolean;
 }
 
 export function Sidebar({ items, header }: { items: NavItem[]; header: React.ReactNode }) {
@@ -61,8 +62,9 @@ export function Sidebar({ items, header }: { items: NavItem[]; header: React.Rea
                 active ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               )}
             >
-              <Icon className="h-4 w-4" strokeWidth={2} />
-              {item.label}
+              <Icon className="h-4 w-4 shrink-0" strokeWidth={2} />
+              <span className="flex-1 truncate">{item.label}</span>
+              {!item.ready && <span className="text-[11px] font-normal text-slate-400">Soon</span>}
             </Link>
           );
         })}

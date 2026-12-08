@@ -10,7 +10,7 @@ import { hasPermission, ROLE_LABELS } from '@/lib/permissions';
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const auth = await requirePageAuth();
   const { org } = auth;
-  const items = modulesFor(auth.role, org).map((m) => ({ href: m.href, label: m.label(org.terms), key: m.key }));
+  const items = modulesFor(auth.role, org).map((m) => ({ href: m.href, label: m.label(org.terms), key: m.key, ready: m.ready }));
 
   // Companies this person can switch to (membership lookups cross companies, so the root client is used).
   const companies = (

@@ -2,7 +2,9 @@ import clsx from 'clsx';
 import Link from 'next/link';
 import { PageHeader } from '@/components/PageHeader';
 import { requireModule } from '@/lib/auth';
+import { formatDate } from '@/lib/dates';
 import { db as rootDb } from '@/lib/db';
+import { localeFor } from '@/lib/format';
 import { ALWAYS_ON, MODULE_KEYS } from '@/lib/module-keys';
 import { MODULES } from '@/lib/modules';
 import { hasPermission, ROLE_LABELS } from '@/lib/permissions';
@@ -81,11 +83,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             role: m.role,
             designation: m.designation,
             status: m.status,
-            lastLoginAt: m.user.lastLoginAt?.toISOString() ?? null,
+            lastSignIn: m.user.lastLoginAt ? formatDate(m.user.lastLoginAt, org.timezone, localeFor(org.country)) : null,
           }))}
           invitations={(
             await db.invitation.findMany({ where: { acceptedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' } })
-          ).map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: i.expiresAt.toISOString() }))}
+          ).map((i) => ({ id: i.id, email: i.email, role: i.role, expires: formatDate(i.expiresAt, org.timezone, localeFor(org.country)) }))}
           seats={{ max: PLANS[org.plan].maxUsers }}
         />
       )}
