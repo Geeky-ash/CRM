@@ -21,7 +21,9 @@ Copy `.env.example` to `.env` and fill in at least:
 | `AUTH_SECRET` | yes | 32+ random characters. Changing it signs everyone out. |
 | `APP_URL` | yes | Public URL, e.g. `https://crm.example.com` (used in emails, embed code and webhooks) |
 | `SMTP_*`, `MAIL_FROM` | recommended | Invitations and "forgot password" emails. Without them, admins share links by hand. |
-| `ANTHROPIC_API_KEY` | optional | AI replies in website chat and WhatsApp. Without it, catalogue-based replies are used. |
+| `ANTHROPIC_API_KEY` | optional | AI replies in website chat and WhatsApp with Claude. Without an AI key, catalogue-based replies are used. |
+| `GEMINI_API_KEY` | optional | AI replies with Gemini instead (Google AI Studio key). `GEMINI_MODEL` overrides the default `gemini-flash-latest`; `GEMINI_FALLBACK_MODEL` (default `gemini-flash-lite-latest`) answers when it is busy. |
+| `AI_PROVIDER` | optional | `claude` or `gemini`, when both keys are set (Claude otherwise). |
 | `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_ACCESS_TOKEN` | optional | Facebook/Instagram lead ads and campaign sync |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_BUSINESS_ACCOUNT_ID` | optional | WhatsApp inbox, automations, broadcasts |
 

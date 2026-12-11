@@ -52,7 +52,11 @@ export function ChatRoom({ channelId, meId, initial, timeZone }: { channelId: st
     };
   }, [channelId, merge]);
 
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [messages.length]);
+  // A block body on purpose: newer browsers return a Promise from scrollIntoView, and an effect
+  // must return nothing or a cleanup function.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [messages.length]);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();

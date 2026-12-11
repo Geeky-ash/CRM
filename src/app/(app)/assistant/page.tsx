@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ActionButton, QuickForm } from '@/components/forms';
 import { PageHeader } from '@/components/PageHeader';
 import { Badge, EmptyState, Section, Stat, StatusBadge, Table, Tabs, td, tdNum } from '@/components/ui';
-import { aiConfigured, type Turn } from '@/lib/assistant';
+import { AI_LABEL, aiProvider, type Turn } from '@/lib/assistant';
 import { requireModule } from '@/lib/auth';
 import { whatsappConfigured } from '@/lib/meta';
 import { moduleMetadata } from '@/lib/module-page';
@@ -63,8 +63,9 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
       db.chatInquiry.count(),
       db.whatsAppMessage.count({ where: { direction: 'OUT' } }),
     ]);
+    const ai = aiProvider();
     const status = [
-      { ok: aiConfigured(), label: 'AI replies', detail: aiConfigured() ? 'Claude answers from your catalogue.' : 'No ANTHROPIC_API_KEY on the server: simple catalogue-based replies are used.' },
+      { ok: Boolean(ai), label: 'AI replies', detail: ai ? `${AI_LABEL[ai]} answers from your catalogue.` : 'No AI key on the server (GEMINI_API_KEY or ANTHROPIC_API_KEY): simple catalogue-based replies are used.' },
       { ok: whatsappConfigured() && Boolean(phoneId), label: 'WhatsApp', detail: !whatsappConfigured() ? 'WHATSAPP_ACCESS_TOKEN is not set on the server.' : phoneId ? `Number id ${phoneId}` : 'Add your phone number id below.' },
       { ok: packages > 0, label: 'Service catalogue', detail: packages ? `${packages} active package${packages === 1 ? '' : 's'}` : 'Add at least one package so the assistant has something to offer.' },
     ];

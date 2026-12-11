@@ -659,18 +659,18 @@ model Lead {
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
-  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  pipeline     Pipeline          @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
-  stage        PipelineStage     @relation(fields: [stageId], references: [id], onDelete: Restrict)
-  assignedTo   User?             @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  campaign     AdCampaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  client       Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  project      Project?          @relation("ProjectFromLead", fields: [projectId], references: [id], onDelete: SetNull)
-  activities   LeadActivity[]
-  followUps    FollowUp[]
-  quotations   Quotation[]
-  waMessages   WhatsAppMessage[]
-  chatInquiry  ChatInquiry?
+  organization  Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pipeline      Pipeline          @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
+  stage         PipelineStage     @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  assignedTo    User?             @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  campaign      AdCampaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  client        Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project       Project?          @relation("ProjectFromLead", fields: [projectId], references: [id], onDelete: SetNull)
+  activities    LeadActivity[]
+  followUps     FollowUp[]
+  quotations    Quotation[]
+  waMessages    WhatsAppMessage[]
+  chatInquiries ChatInquiry[]
 
   @@unique([organizationId, externalId])
   @@index([organizationId, stageId])
@@ -1308,7 +1308,7 @@ model ServicePackage {
 model ChatInquiry {
   id              String   @id @default(uuid())
   organizationId  String
-  leadId          String?  @unique
+  leadId          String? // a returning visitor's later chats link to the same lead
   transcript      Json     @default("[]")
   details         Json     @default("{}")
   needsHuman      Boolean  @default(false)
@@ -1318,6 +1318,8 @@ model ChatInquiry {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([leadId])
 }
 
 enum MessageDirection {

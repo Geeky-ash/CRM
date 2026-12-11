@@ -32,11 +32,11 @@ After sign-up, a company can change all of this in **Settings**: rename records,
 | AI Assistant | Service catalogue, website chat widget, WhatsApp inbox, WhatsApp automations and broadcasts |
 | Client portal | Progress and milestones, approve or send back deliverables, invoices, requirement forms |
 
-Also: global search (`Ctrl/⌘ K`), notification centre, password reset by email, per-company branding and wording. How it compares with HubSpot, Zoho, Salesforce, Pipedrive, Freshsales and LeadSquared: [docs/COMPARISON.md](docs/COMPARISON.md). Deployment and integration set-up: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Day-to-day administration: [docs/ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md).
+Also: global search (`Ctrl/⌘ K`), notification centre, password reset by email, per-company branding and wording. How it compares with HubSpot, Zoho, Salesforce, Pipedrive, Freshsales and LeadSquared: [docs/COMPARISON.md](docs/COMPARISON.md). Deployment and integration set-up: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). New to the app? Start with the step-by-step [Getting started guide](docs/GETTING_STARTED.md). Day-to-day administration: [docs/ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md).
 
 ## Stack
 
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · PostgreSQL · Prisma 6 · Zod · jose (sessions) · bcrypt · Nodemailer (SMTP) · Anthropic SDK (AI replies) · Meta Graph / WhatsApp Cloud API.
+Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · PostgreSQL · Prisma 6 · Zod · jose (sessions) · bcrypt · Nodemailer (SMTP) · Claude or Gemini (AI replies) · Meta Graph / WhatsApp Cloud API.
 
 ## Getting started
 
@@ -103,7 +103,7 @@ src/lib/jobs.ts             Postgres job queue (scheduleJob, cancelJob)
 src/lib/finance.ts          invoices, payments, amounts in words
 src/lib/wa-automation.ts    WhatsApp automation rules, template variables, delivery log
 src/lib/whatsapp-inbox.ts   inbound WhatsApp: lead intake, AI reply, opt-out
-src/lib/assistant.ts        AI replies (Claude) with a rule-based fallback
+src/lib/assistant.ts        AI replies (Claude or Gemini) with a rule-based fallback
 src/lib/meta.ts             Meta Graph API: lead ads, campaign insights, WhatsApp sends
 src/lib/mail.ts             outgoing email over SMTP
 src/lib/search.ts           global search, permission-aware

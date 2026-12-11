@@ -27,7 +27,9 @@ export function ChatWidget({ slug, company, greeting, color }: { slug: string; c
       }
     } catch {}
   }, [key]);
-  useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), [lines, busy]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [lines, busy]);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();

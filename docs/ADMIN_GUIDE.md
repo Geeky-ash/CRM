@@ -1,6 +1,7 @@
 # Admin guide
 
-For the person who runs the CRM inside a company (role **Admin**).
+For the person who runs the CRM inside a company (role **Admin**). New to the app? The
+[Getting started guide](GETTING_STARTED.md) walks through the first day and the daily routine.
 
 ## Getting started (first hour)
 
