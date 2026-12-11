@@ -63,7 +63,7 @@ async function runJob(job: Job) {
 /** Recurring sweeps keep exactly one pending row each, thanks to their dedupe keys. */
 async function ensureRecurring() {
   const every = (minutes: number) => new Date(Date.now() + minutes * 60_000);
-  for (const type of ['task.overdue-sweep', 'invoice.overdue-sweep'] as const) {
+  for (const type of ['task.overdue-sweep', 'invoice.overdue-sweep', 'meta.sync'] as const) {
     const pending = await db.job.findFirst({ where: { dedupeKey: `recurring:${type}`, status: { in: ['PENDING', 'RUNNING'] } } });
     if (!pending) await scheduleJob(db, { organizationId: null, type, runAt: every(0), dedupeKey: `recurring:${type}` });
   }

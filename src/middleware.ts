@@ -8,11 +8,15 @@ const PUBLIC_PREFIXES = [
   '/invite/',
   '/api/auth/login',
   '/api/auth/signup',
+  '/api/auth/forgot',
+  '/api/auth/reset',
+  '/forgot-password',
+  '/reset-password/',
   '/api/invitations/accept',
   '/api/health',
   '/api/webhooks/',
   '/api/public/',
-  '/chat',
+  '/widget/',
   '/landing/',
 ];
 
@@ -20,10 +24,12 @@ function isPublic(pathname: string) {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(p.endsWith('/') ? p : `${p}/`));
 }
 
-function securityHeaders(response: NextResponse) {
+function securityHeaders(response: NextResponse, embeddable = false) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+  // The website chat widget is meant to be framed on the company's own site.
+  if (embeddable) response.headers.set('Content-Security-Policy', 'frame-ancestors *');
+  else response.headers.set('X-Frame-Options', 'SAMEORIGIN');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (process.env.NODE_ENV === 'production') response.headers.set('Strict-Transport-Security', 'max-age=31536000');
   return response;
@@ -34,7 +40,9 @@ export async function middleware(request: NextRequest) {
   const isApi = pathname.startsWith('/api/');
 
   // Reject cross-site writes that ride on the user's cookie (CSRF).
-  if (isApi && !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && !pathname.startsWith('/api/webhooks/')) {
+  // Webhooks and the public website-form endpoint are cookie-free by design, so they accept any origin.
+  const crossSiteOk = pathname.startsWith('/api/webhooks/') || pathname.startsWith('/api/public/leads/');
+  if (isApi && !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && !crossSiteOk) {
     const origin = request.headers.get('origin');
     const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
     if (origin && host) {
@@ -48,7 +56,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  if (isPublic(pathname)) return securityHeaders(NextResponse.next());
+  if (isPublic(pathname)) return securityHeaders(NextResponse.next(), pathname.startsWith('/widget/'));
 
   // Cheap signature check here; handlers re-check the user, role and token version.
   const session = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);

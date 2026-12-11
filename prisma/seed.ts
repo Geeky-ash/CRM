@@ -8,6 +8,7 @@ import { Industry, PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { createOrganization } from '../src/lib/orgs';
 
+
 const prisma = new PrismaClient();
 const MIN_PASSWORD_LENGTH = 10;
 
@@ -55,6 +56,9 @@ async function main() {
         taxId: process.env.COMPANY_TAX_ID || null,
         stateCode: process.env.COMPANY_STATE_CODE || null,
         address: process.env.COMPANY_ADDRESS || null,
+        // A self-hosted install owns its software: no trial clock, and every module can be switched on in Settings.
+        plan: 'ENTERPRISE',
+        trialEndsAt: null,
       },
     });
     console.log(`Created company "${org.name}" (${industry}) with admin ${email}.`);

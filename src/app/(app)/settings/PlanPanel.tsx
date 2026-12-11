@@ -14,7 +14,7 @@ export function PlanPanel({ current, trialEndsAt, plans }: { current: string; tr
     <div className="space-y-6">
       {current === 'TRIAL' && daysLeft !== null && (
         <div className="card border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          {daysLeft > 0 ? `${daysLeft} days left in your free trial.` : 'Your free trial has ended.'} Online payment is coming soon; contact us to
+          {daysLeft > 0 ? `${daysLeft} days left in your free trial.` : 'Your free trial has ended.'} Contact your provider to
           upgrade.
         </div>
       )}

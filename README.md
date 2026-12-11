@@ -15,11 +15,28 @@ After sign-up, a company can change all of this in **Settings**: rename records,
 
 **Public page:** visitors without a session see the landing page at `/` (a static page in `public/landing/`, served by a rewrite in `src/middleware.ts`); signed-in people go straight to their first module. Its copy only claims what is built; the paid plan prices in `src/lib/plans.ts` are placeholders and are not shown there.
 
-**Status:** sign-up, invitations, company switching, settings, permissions, the background worker and the **Leads** module work end to end. The other modules are placeholders that list what they will do (see `src/lib/modules.ts`). The analysis of the earlier `smartindia-crm` codebase this replaces is in [REPO_ANALYSIS.md](REPO_ANALYSIS.md).
+**Status:** every module is built and works end to end. There is no demo or sample data: a fresh install is empty until a company signs up (or the optional seed creates the first admin from environment variables).
+
+| Module | What it does |
+| --- | --- |
+| Dashboard | Pipeline by stage, weighted forecast, money outstanding, today's follow-ups and tasks |
+| Leads | List and board, lead score, follow-ups, activity timeline, CSV import/export, convert to client + project |
+| Meta Ads | Ad accounts, campaign sync (spend, CTR, cost per lead), lead ads arriving in real time, website form endpoint |
+| Sales Targets | Daily/weekly/monthly targets, leaderboard, incentives that post to the cashbook when paid |
+| Clients | 360° profile, requirement forms with approval, client portal logins |
+| Projects | Tasks, milestones (instalments) billed from Finance, client approval of deliverables |
+| Finance | GST quotations and invoices, partial payments with receipts, overdue reminders, cashbook, purchases, parties, catalogue with stock |
+| HR | Check-in/out, breaks, late/half-day rules, leave and permission with balances and approval, directory |
+| Reports | 11 reports across sales, delivery, HR and finance with CSV export, plus the audit log |
+| Team Chat | Groups, direct messages, project rooms and client rooms, mentions |
+| AI Assistant | Service catalogue, website chat widget, WhatsApp inbox, WhatsApp automations and broadcasts |
+| Client portal | Progress and milestones, approve or send back deliverables, invoices, requirement forms |
+
+Also: global search (`Ctrl/⌘ K`), notification centre, password reset by email, per-company branding and wording. How it compares with HubSpot, Zoho, Salesforce, Pipedrive, Freshsales and LeadSquared: [docs/COMPARISON.md](docs/COMPARISON.md). Deployment and integration set-up: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Day-to-day administration: [docs/ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md).
 
 ## Stack
 
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · PostgreSQL · Prisma 6 · Zod · jose (sessions) · bcrypt.
+Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · PostgreSQL · Prisma 6 · Zod · jose (sessions) · bcrypt · Nodemailer (SMTP) · Anthropic SDK (AI replies) · Meta Graph / WhatsApp Cloud API.
 
 ## Getting started
 
@@ -43,7 +60,7 @@ With Docker: `docker compose up --build` (Postgres, web and worker).
 | --- | --- |
 | `npm run dev` | Development server |
 | `npm run build` / `start` | Production build and server |
-| `npm run worker` | Background job runner (reminders, overdue sweeps) |
+| `npm run worker` | Background job runner (reminders, overdue sweeps, Meta sync, WhatsApp sends). Must run in production. |
 | `npm test` | Unit tests |
 | `npm run smoke` | End-to-end checks against a running app (`SMOKE_URL`, default `http://localhost:3000`); use a test database |
 | `npm run typecheck` | TypeScript check |
@@ -61,7 +78,7 @@ With Docker: `docker compose up --build` (Postgres, web and worker).
   - raw SQL is not scoped, so filter by organization id by hand;
   - use the root `db` only for things that cross companies: sign-in, sign-up, invitations, the company switcher and the worker.
 - **What a person sees** = their role's permissions ∩ the company's plan ∩ the modules the company switched on.
-- **Plans** (`src/lib/plans.ts`): Trial (14 days, everything), Starter, Growth, Enterprise. They limit seats and modules. Prices are placeholders, and there is no online payment yet.
+- **Plans** (`src/lib/plans.ts`): Trial (14 days, everything), Starter, Growth, Enterprise. They limit seats and modules. Set your own prices there; plan changes are made by a platform admin (there is no online subscription checkout).
 
 ## Layout
 
@@ -76,13 +93,22 @@ src/lib/orgs.ts             createOrganization: applies an industry template
 src/lib/templates.ts        the four industry templates
 src/lib/plans.ts            plans, seat limits, modules per plan
 src/lib/permissions.ts      role → permission map (the only place access rules live)
-src/lib/modules.ts          sidebar modules, their permissions and roadmap
+src/lib/modules.ts          sidebar modules and their permissions
 src/lib/custom-fields.ts    validation of company-defined fields
 src/lib/terminology.ts      per-company names for leads, clients, projects, tasks
 src/lib/tax.ts              GST (CGST+SGST / IGST), VAT, sales tax; exact decimals
 src/lib/numbering.ts        atomic invoice/quotation/receipt numbers per company and year
 src/lib/api.ts              route() wrapper, { ok, data } envelope, error mapping
 src/lib/jobs.ts             Postgres job queue (scheduleJob, cancelJob)
+src/lib/finance.ts          invoices, payments, amounts in words
+src/lib/wa-automation.ts    WhatsApp automation rules, template variables, delivery log
+src/lib/whatsapp-inbox.ts   inbound WhatsApp: lead intake, AI reply, opt-out
+src/lib/assistant.ts        AI replies (Claude) with a rule-based fallback
+src/lib/meta.ts             Meta Graph API: lead ads, campaign insights, WhatsApp sends
+src/lib/mail.ts             outgoing email over SMTP
+src/lib/search.ts           global search, permission-aware
+src/lib/leads/score.ts      lead score with readable reasons
+src/lib/reports.ts          report definitions
 src/app/(app)/              signed-in pages, one folder per module
 src/app/(app)/settings/     company, team, pipeline, fields, modules, plan
 src/app/api/                route handlers

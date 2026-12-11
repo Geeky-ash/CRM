@@ -8,33 +8,36 @@ import { formatMoney } from '@/lib/format';
 import { leadScopeFor } from '@/lib/leads/access';
 import { defaultPipeline } from '@/lib/leads/pipeline';
 import { SOURCE_LABELS } from '@/lib/leads/schemas';
+import { leadScore, scoreTone } from '@/lib/leads/score';
 import { hasPermission } from '@/lib/permissions';
+import { ImportLeads } from './ImportLeads';
 import { NewLeadForm } from './NewLeadForm';
 
 export const generateMetadata = () => moduleMetadata('/leads');
 
 const PAGE_SIZE = 25;
 
-export default async function LeadsPage({ searchParams }: { searchParams: Promise<{ stage?: string; page?: string }> }) {
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<{ stage?: string; page?: string; view?: string }> }) {
   const auth = await requireModule('/leads');
   const { db, org } = auth;
   const terms = org.terms;
   const params = await searchParams;
   const pipeline = await defaultPipeline(db, org.id);
+  const board = params.view === 'board';
   const stage = pipeline.stages.find((s) => s.id === params.stage);
   const page = Math.max(1, Number(params.page) || 1);
   const money = (v: { toString(): string } | string | number) => formatMoney(v, org.currency, org.country);
 
   const scope = { ...leadScopeFor(auth), pipelineId: pipeline.id };
-  const where = { ...scope, ...(stage ? { stageId: stage.id } : {}) };
+  const where = { ...scope, ...(stage && !board ? { stageId: stage.id } : {}) };
   const canAssign = hasPermission(auth.role, 'leads.assign');
   const [leads, total, counts, fields, members] = await Promise.all([
     db.lead.findMany({
       where,
       orderBy: { updatedAt: 'desc' },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      include: { assignedTo: { select: { name: true } }, stage: { select: { name: true, kind: true } } },
+      skip: board ? 0 : (page - 1) * PAGE_SIZE,
+      take: board ? 500 : PAGE_SIZE,
+      include: { assignedTo: { select: { name: true } }, stage: { select: { name: true, kind: true, probability: true } } },
     }),
     db.lead.count({ where }),
     db.lead.groupBy({ by: ['stageId'], where: scope, _count: { _all: true } }),
@@ -68,6 +71,24 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         description={
           hasPermission(auth.role, 'leads.view.all') ? `All ${terms.lead.many.toLowerCase()}` : `${terms.lead.many} assigned to you`
         }
+        actions={
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-sm" role="group" aria-label="View">
+              <Link href="/leads" aria-current={!board ? 'page' : undefined} className={`rounded-md px-3 py-1 ${!board ? 'bg-slate-100 font-medium' : 'text-slate-600'}`}>
+                List
+              </Link>
+              <Link href="/leads?view=board" aria-current={board ? 'page' : undefined} className={`rounded-md px-3 py-1 ${board ? 'bg-slate-100 font-medium' : 'text-slate-600'}`}>
+                Board
+              </Link>
+            </div>
+            {hasPermission(auth.role, 'leads.create') && <ImportLeads term={terms.lead.one} sources={Object.entries(SOURCE_LABELS).map(([value, label]) => ({ value, label }))} />}
+            {hasPermission(auth.role, 'leads.export') && (
+              <a className="btn-secondary" href="/api/leads/export">
+                Export CSV
+              </a>
+            )}
+          </div>
+        }
       />
 
       {hasPermission(auth.role, 'leads.create') && (
@@ -81,6 +102,39 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         />
       )}
 
+      {board ? (
+        <div className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
+          {pipeline.stages.map((s) => {
+            const items = leads.filter((l) => l.stageId === s.id);
+            const value = items.reduce((a, l) => a + Number(l.dealValue), 0);
+            return (
+              <section key={s.id} className="w-72 shrink-0 rounded-xl bg-slate-100/70 p-3" aria-label={s.name}>
+                <header className="mb-2 flex items-baseline justify-between px-1">
+                  <h2 className="text-sm font-semibold text-slate-700">{s.name}</h2>
+                  <span className="text-xs text-slate-500 tabular-nums">
+                    {items.length} · {money(value)}
+                  </span>
+                </header>
+                <ul className="space-y-2">
+                  {items.map((lead) => (
+                    <li key={lead.id}>
+                      <Link href={`/leads/${lead.id}`} className="card block p-3 hover:border-brand-300">
+                        <div className="truncate text-sm font-medium">{lead.name}</div>
+                        <div className="mt-1 flex justify-between text-xs text-slate-500">
+                          <span className="truncate">{lead.assignedTo?.name ?? 'Unassigned'}</span>
+                          <span className="tabular-nums">{money(lead.dealValue)}</span>
+                        </div>
+                      </Link>
+                    </li>
+                  ))}
+                  {items.length === 0 && <li className="px-1 py-4 text-center text-xs text-slate-400">Empty</li>}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+      <>
       <div className="mb-4 flex flex-wrap gap-2">
         <StageChip href="/leads" label="All" active={!stage} />
         {pipeline.stages.map((s) => (
@@ -107,7 +161,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
               <li key={lead.id} className="card p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate font-medium">{lead.name}</div>
+                    <Link href={`/leads/${lead.id}`} className="block truncate font-medium hover:text-brand-700">
+                      {lead.name}
+                    </Link>
                     <div className="text-sm text-slate-500">{lead.phone ?? lead.email}</div>
                   </div>
                   <div className="text-right text-sm font-medium tabular-nums">{money(lead.dealValue)}</div>
@@ -131,6 +187,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
               <thead className="whitespace-nowrap border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3" title="Who to call first: fit, intent and momentum, 0–100">Score</th>
                   <th className="px-4 py-3">Contact</th>
                   <th className="px-4 py-3">Stage</th>
                   {columns.map((c) => (
@@ -150,8 +207,22 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                   return (
                     <tr key={lead.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
-                        <div className="font-medium">{lead.name}</div>
+                        <Link href={`/leads/${lead.id}`} className="font-medium hover:text-brand-700">
+                          {lead.name}
+                        </Link>
                         {lead.company && <div className="text-xs text-slate-500">{lead.company}</div>}
+                      </td>
+                      <td className="px-4 py-3">
+                        {(() => {
+                          const sc = leadScore(lead);
+                          return sc ? (
+                            <span className={`inline-flex min-w-9 justify-center rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${scoreTone(sc.score)}`} title={sc.reasons.join('\n')}>
+                              {sc.score}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          );
+                        })()}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                         <div>{lead.phone}</div>
@@ -200,6 +271,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             </Link>
           )}
         </div>
+      )}
+      </>
       )}
     </>
   );

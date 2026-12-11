@@ -1,5 +1,6 @@
 import { Role } from '@prisma/client';
 import { z } from 'zod';
+import { sendMail } from '@/lib/mail';
 import { clientIp, HttpError, ok, parseBody, route } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { requirePermission } from '@/lib/auth';
@@ -22,8 +23,8 @@ export const GET = route(async () => {
 });
 
 /**
- * Invites someone to the company. Returns the link to share; email delivery is added with the
- * email integration. Re-inviting the same address replaces the earlier link.
+ * Invites someone to the company. Emails the link when SMTP is set up, and always returns it so
+ * it can also be shared by hand. Re-inviting the same address replaces the earlier link.
  */
 export const POST = route(async (request) => {
   const auth = await requirePermission('users.manage');
@@ -51,6 +52,10 @@ export const POST = route(async (request) => {
     return created;
   });
 
-  // TODO: email the link when RESEND_API_KEY is configured.
-  return ok({ id: invitation.id, email: invitation.email, role: invitation.role, expiresAt: invitation.expiresAt, url: inviteUrl(token) }, 201);
+  const url = inviteUrl(token);
+  const emailed = await sendMail(input.email, `${auth.user.name} invited you to ${org.name}`, {
+    lines: [`Hi,`, `${auth.user.name} invited you to join ${org.name} on the CRM.`, `The link works for ${INVITE_TTL_DAYS} days.`],
+    action: { label: 'Accept invitation', url },
+  });
+  return ok({ id: invitation.id, email: invitation.email, role: invitation.role, expiresAt: invitation.expiresAt, url, emailed }, 201);
 });

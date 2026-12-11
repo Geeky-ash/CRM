@@ -32,6 +32,12 @@ export function TeamPanel(props: {
 }) {
   const { run, pending, error, fieldErrors, saved } = useSave();
   const memberSave = useSave();
+  const [reset, setReset] = useState<{ name: string; url: string } | null>(null);
+  async function resetLink(m: Member) {
+    if (!confirm(`Create a password reset link for ${m.name}? Their current sessions end when they use it.`)) return;
+    const r = await memberSave.run<{ url: string }>(`/api/team/${m.id}/reset-link`, 'POST', {});
+    if (r?.url) setReset({ name: m.name, url: r.url });
+  }
   const [link, setLink] = useState('');
   const roleLabel = (r: string) => props.roles.find((x) => x.value === r)?.label ?? r;
   const staffCount = props.members.filter((m) => m.status === 'ACTIVE' && m.role !== 'CLIENT').length;
@@ -143,13 +149,20 @@ export function TeamPanel(props: {
                   <td className="px-4 py-3 text-slate-500">{m.lastSignIn ?? 'Never'}</td>
                   <td className="px-4 py-3 text-right">
                     {!self && (
-                      <button
-                        className="btn-secondary px-3 py-1 text-xs"
-                        disabled={memberSave.pending}
-                        onClick={() => memberSave.run(`/api/team/${m.id}`, 'PATCH', { status: m.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })}
-                      >
-                        {m.status === 'ACTIVE' ? 'Disable' : 'Enable'}
-                      </button>
+                      <span className="inline-flex items-center gap-2">
+                        {m.status === 'ACTIVE' && (
+                          <button className="btn-secondary px-3 py-1 text-xs" disabled={memberSave.pending} onClick={() => resetLink(m)}>
+                            Reset link
+                          </button>
+                        )}
+                        <button
+                          className="btn-secondary px-3 py-1 text-xs"
+                          disabled={memberSave.pending}
+                          onClick={() => memberSave.run(`/api/team/${m.id}`, 'PATCH', { status: m.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })}
+                        >
+                          {m.status === 'ACTIVE' ? 'Disable' : 'Enable'}
+                        </button>
+                      </span>
                     )}
                   </td>
                 </tr>
@@ -159,6 +172,17 @@ export function TeamPanel(props: {
         </table>
         <div className="px-4 py-2">
           <Feedback error={memberSave.error} saved={memberSave.saved} />
+          {reset && (
+            <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm">
+              <p className="text-emerald-800">Password reset link for {reset.name} (works once, for one hour):</p>
+              <div className="mt-2 flex items-center gap-2">
+                <code className="flex-1 truncate rounded bg-white px-2 py-1 text-xs">{reset.url}</code>
+                <button type="button" className="btn-secondary px-2 py-1 text-xs" onClick={() => navigator.clipboard.writeText(reset.url)}>
+                  Copy
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </div>

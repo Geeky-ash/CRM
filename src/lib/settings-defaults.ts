@@ -20,7 +20,17 @@ export const DEFAULT_SETTINGS = {
   'leave.quotas': { CASUAL: 12, SICK: 8, EARNED: 15 },
   /** Minutes before a follow-up is due that the assignee is reminded. */
   'followup.remindBeforeMinutes': 30,
+  /** Most new website-chat conversations a company accepts per day (spam and cost guard). */
   'chat.dailyLimit': 1000,
+  /** Website chat widget switched on. */
+  'assistant.websiteChat': true as boolean,
+  'assistant.greeting': 'Hi! Ask me about our services, prices or timelines.' as string,
+  /** Extra facts and rules for the assistant (office hours, areas served, what not to promise). */
+  'assistant.instructions': '' as string,
+  /** Reply to WhatsApp messages automatically (per lead it can be paused). */
+  'assistant.whatsappAutoReply': true as boolean,
+  /** WhatsApp Cloud API phone number id for this company; incoming messages are routed by it. */
+  'whatsapp.phoneNumberId': '' as string,
 } as const;
 
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;

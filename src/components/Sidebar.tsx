@@ -41,7 +41,6 @@ export interface NavItem {
   href: string;
   label: string;
   key: ModuleKey;
-  ready: boolean;
 }
 
 export function Sidebar({ items, header }: { items: NavItem[]; header: React.ReactNode }) {
@@ -64,7 +63,6 @@ export function Sidebar({ items, header }: { items: NavItem[]; header: React.Rea
             >
               <Icon className="h-4 w-4 shrink-0" strokeWidth={2} />
               <span className="flex-1 truncate">{item.label}</span>
-              {!item.ready && <span className="text-[11px] font-normal text-slate-400">Soon</span>}
             </Link>
           );
         })}
@@ -77,7 +75,7 @@ export function Sidebar({ items, header }: { items: NavItem[]; header: React.Rea
 export function MobileNav({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
   return (
-    <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
+    <nav className="flex gap-1 overflow-x-auto [scrollbar-width:none] border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
       {items.map((item) => (
         <Link
           key={item.href}

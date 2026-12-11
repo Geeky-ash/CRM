@@ -9,6 +9,7 @@ import { defaultPipeline } from '@/lib/leads/pipeline';
 import { CreateLeadSchema, ListLeadsQuery } from '@/lib/leads/schemas';
 import { notify } from '@/lib/notify';
 import { hasPermission } from '@/lib/permissions';
+import { fireAutomation } from '@/lib/wa-automation';
 
 /** GET /api/leads?page=&pageSize=&stageId=&q= — paginated, scoped to the company and to what the member may see. */
 export const GET = route(async (request) => {
@@ -87,6 +88,7 @@ export const POST = route(async (request) => {
       },
     });
 
+    await fireAutomation(tx, org.id, 'LEAD_CREATED', { leadId: created.id });
     if (assigneeId && assigneeId !== user.id) {
       await notify(tx, org.id, [assigneeId], {
         type: 'INFO',

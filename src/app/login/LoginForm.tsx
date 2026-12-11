@@ -31,7 +31,12 @@ export function LoginForm({ next }: { next: string }) {
         <input name="email" type="email" required autoComplete="username" className="input mt-1" />
       </label>
       <label className="block">
-        <span className="text-sm font-medium text-slate-700">Password</span>
+        <span className="flex items-baseline justify-between text-sm font-medium text-slate-700">
+          Password
+          <a href="/forgot-password" className="text-xs font-normal text-slate-500 hover:text-brand-600 hover:underline">
+            Forgot?
+          </a>
+        </span>
         <input name="password" type="password" required autoComplete="current-password" className="input mt-1" />
       </label>
       {error && <p className="text-sm text-rose-600">{error}</p>}

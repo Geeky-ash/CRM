@@ -43,6 +43,30 @@ export default async function DashboardPage() {
       : null,
   ]);
 
+  // Today's agenda: my follow-ups due by the end of today, and my open tasks by due date.
+  const endOfToday = new Date(Date.now() + 86_400_000);
+  const [agendaFollowUps, agendaTasks] = await Promise.all([
+    seesLeads
+      ? db.followUp.findMany({
+          where: { status: 'PENDING', assignedToId: user.id, dueAt: { lte: endOfToday } },
+          orderBy: { dueAt: 'asc' },
+          take: 8,
+          select: { id: true, dueAt: true, notes: true, lead: { select: { id: true, name: true, phone: true } } },
+        })
+      : [],
+    seesProjects
+      ? db.task.findMany({
+          where: { assignedToId: user.id, status: { not: 'COMPLETED' } },
+          orderBy: [{ dueDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
+          take: 8,
+          select: { id: true, title: true, dueDate: true, status: true, projectId: true, project: { select: { title: true } } },
+        })
+      : [],
+  ]);
+  const timeFmt = new Intl.DateTimeFormat('en-IN', { timeZone: org.timezone, hour: 'numeric', minute: '2-digit' });
+  const dayFmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+  const nowMs = Date.now();
+
   const rows = (pipeline?.stages ?? []).map((s) => {
     const g = byStage.find((x) => x.stageId === s.id);
     return { ...s, count: g?._count._all ?? 0, value: Number(g?._sum.dealValue ?? 0) };
@@ -157,6 +181,59 @@ export default async function DashboardPage() {
           )}
         </div>
       </div>
+
+      {(agendaFollowUps.length > 0 || agendaTasks.length > 0) && (
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          {agendaFollowUps.length > 0 && (
+            <section className="card p-6" aria-labelledby="calls-heading">
+              <h2 id="calls-heading" className="text-sm font-medium text-slate-500">
+                Your follow-ups today
+              </h2>
+              <ul className="mt-3 divide-y divide-slate-100">
+                {agendaFollowUps.map((x) => {
+                  const late = x.dueAt.getTime() < nowMs;
+                  return (
+                    <li key={x.id}>
+                      <Link href={`/leads/${x.lead.id}`} className="group flex items-center gap-3 py-2.5 text-sm">
+                        <span className={`w-16 shrink-0 tabular-nums ${late ? 'font-medium text-rose-600' : 'text-slate-500'}`}>{late && x.dueAt.getTime() < nowMs - 86_400_000 ? dayFmt.format(x.dueAt) : timeFmt.format(x.dueAt)}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium text-slate-800 group-hover:text-brand-700">{x.lead.name}</span>
+                          {x.notes && <span className="block truncate text-xs text-slate-500">{x.notes}</span>}
+                        </span>
+                        {x.lead.phone && <span className="shrink-0 text-xs text-slate-400 tabular-nums">{x.lead.phone}</span>}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+          {agendaTasks.length > 0 && (
+            <section className="card p-6" aria-labelledby="tasks-heading">
+              <h2 id="tasks-heading" className="text-sm font-medium text-slate-500">
+                Your open tasks
+              </h2>
+              <ul className="mt-3 divide-y divide-slate-100">
+                {agendaTasks.map((x) => {
+                  const late = x.dueDate && x.dueDate.getTime() < nowMs - 86_400_000;
+                  return (
+                    <li key={x.id}>
+                      <Link href={`/projects/${x.projectId}`} className="group flex items-center gap-3 py-2.5 text-sm">
+                        <span className={`w-16 shrink-0 tabular-nums ${late ? 'font-medium text-rose-600' : 'text-slate-500'}`}>{x.dueDate ? dayFmt.format(x.dueDate) : '—'}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium text-slate-800 group-hover:text-brand-700">{x.title}</span>
+                          <span className="block truncate text-xs text-slate-500">{x.project.title}</span>
+                        </span>
+                        <span className="shrink-0 text-xs text-slate-400">{x.status.charAt(0) + x.status.slice(1).toLowerCase().replace('_', ' ')}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
     </>
   );
 }

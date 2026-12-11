@@ -6,7 +6,7 @@
 import type { Prisma } from '@prisma/client';
 import type { Db } from '@/lib/db';
 
-export const JOB_TYPES = ['followup.reminder', 'task.overdue-sweep', 'invoice.overdue-sweep'] as const;
+export const JOB_TYPES = ['followup.reminder', 'task.overdue-sweep', 'invoice.overdue-sweep', 'meta.sync', 'whatsapp.send'] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 
 export interface ScheduleOptions {

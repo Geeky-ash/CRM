@@ -123,6 +123,9 @@ model Organization {
   packages         ServicePackage[]
   chatInquiries    ChatInquiry[]
   waMessages       WhatsAppMessage[]
+  waTemplates      WhatsAppTemplate[]
+  waAutomations    WhatsAppAutomation[]
+  waBroadcasts     WhatsAppBroadcast[]
 }
 
 enum Role {
@@ -182,6 +185,21 @@ model User {
   auditLogs         AuditLog[]
   uploads           Attachment[]
   invitationsSent   Invitation[]
+  passwordResets    PasswordReset[]
+}
+
+/// A one-time "forgot password" link. Only the token's hash is stored; it works once, for one hour.
+model PasswordReset {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 enum MembershipStatus {
@@ -796,6 +814,7 @@ model Client {
   quotations       Quotation[]
   invoices         Invoice[]
   requirementForms RequirementForm[]
+  waMessages       WhatsAppMessage[]
 
   @@unique([organizationId, email])
   @@unique([organizationId, portalUserId])
@@ -1309,17 +1328,95 @@ enum MessageDirection {
 model WhatsAppMessage {
   id             String           @id @default(uuid())
   organizationId String
-  leadId         String
+  leadId         String?
+  clientId       String?
+  toPhone        String?
   direction      MessageDirection
   body           String
   waMessageId    String?          @unique
   status         String           @default("received")
   error          String?
   sentById       String?
+  templateId     String?
+  automationId   String?
+  broadcastId    String?
   createdAt      DateTime         @default(now())
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead?               @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  client       Client?             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  automation   WhatsAppAutomation? @relation(fields: [automationId], references: [id], onDelete: SetNull)
+  broadcast    WhatsAppBroadcast?  @relation(fields: [broadcastId], references: [id], onDelete: SetNull)
 
   @@index([leadId, createdAt])
+  @@index([clientId, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+/// An approved WhatsApp message template (the only way to start a conversation or write after 24 hours).
+model WhatsAppTemplate {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String // exactly as approved in Meta
+  language       String   @default("en")
+  category       String   @default("UTILITY")
+  body           String // text with {{1}}, {{2}}... for preview and the message log
+  variables      String[] // what fills {{1}}, {{2}}...: keys such as contact.name, invoice.number
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  automations  WhatsAppAutomation[]
+  broadcasts   WhatsAppBroadcast[]
+
+  @@unique([organizationId, name, language])
+}
+
+enum AutomationTrigger {
+  LEAD_CREATED
+  LEAD_STAGE_CHANGED
+  FOLLOW_UP_DUE
+  INVOICE_ISSUED
+  INVOICE_OVERDUE
+  PAYMENT_RECEIVED
+  MILESTONE_DELIVERED
+}
+
+/// "When X happens, send template Y" (optionally after a delay, optionally for one stage only).
+model WhatsAppAutomation {
+  id             String            @id @default(uuid())
+  organizationId String
+  name           String
+  trigger        AutomationTrigger
+  templateId     String
+  stageId        String?
+  delayMinutes   Int               @default(0)
+  active         Boolean           @default(true)
+  sentCount      Int               @default(0)
+  createdAt      DateTime          @default(now())
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  template     WhatsAppTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  messages     WhatsAppMessage[]
+
+  @@index([organizationId, trigger, active])
+}
+
+/// One template sent to a filtered list of leads.
+model WhatsAppBroadcast {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  templateId     String
+  filter         Json     @default("{}")
+  total          Int      @default(0)
+  sent           Int      @default(0)
+  failed         Int      @default(0)
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  template     WhatsAppTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  messages     WhatsAppMessage[]
 }

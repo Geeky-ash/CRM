@@ -48,6 +48,21 @@ export const POST = route(async (request) => {
     // Conditional update: two parallel accepts cannot both succeed.
     const { count } = await tx.invitation.updateMany({ where: { id: invitation.id, acceptedAt: null }, data: { acceptedAt: new Date() } });
     if (!count) throw new HttpError(410, 'This invitation was already used.');
+    if (invitation.role === 'CLIENT') {
+      // A portal login: link it to the client record with this email, and to its projects' client rooms.
+      const client = await tx.client.findFirst({ where: { organizationId: invitation.organizationId, email: invitation.email, portalUserId: null } });
+      if (client) {
+        await tx.client.update({ where: { id: client.id }, data: { portalUserId: user.id } });
+        const rooms = await tx.chatChannel.findMany({ where: { organizationId: invitation.organizationId, kind: 'PROJECT_CLIENT', project: { clientId: client.id } }, select: { id: true } });
+        for (const r of rooms) {
+          await tx.channelMember.upsert({
+            where: { channelId_userId: { channelId: r.id, userId: user.id } },
+            create: { organizationId: invitation.organizationId, channelId: r.id, userId: user.id },
+            update: {},
+          });
+        }
+      }
+    }
     await audit(tx, { organizationId: invitation.organizationId, actorId: user.id, action: 'JOIN', entity: 'Membership', summary: `${user.name} joined as ${invitation.role}`, ip });
     return user;
   });

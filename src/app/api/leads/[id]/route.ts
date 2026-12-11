@@ -9,6 +9,7 @@ import { stageById } from '@/lib/leads/pipeline';
 import { UpdateLeadSchema } from '@/lib/leads/schemas';
 import { notify } from '@/lib/notify';
 import { hasPermission } from '@/lib/permissions';
+import { fireAutomation } from '@/lib/wa-automation';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -77,6 +78,7 @@ export const PATCH = route<Ctx>(async (request, { params }) => {
       },
       include: { stage: { select: { name: true } } },
     });
+    if (nextStage) await fireAutomation(tx, org.id, 'LEAD_STAGE_CHANGED', { leadId: id, stageId: nextStage.id });
     if (fields.assignedToId && fields.assignedToId !== existing.assignedToId) {
       await notify(tx, org.id, [fields.assignedToId], {
         title: `${org.terms.lead.one} assigned to you`,
