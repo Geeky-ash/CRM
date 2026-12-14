@@ -16,3 +16,6 @@ npm-debug.log*
 
 # Database dumps written by the backup service
 backups/
+
+# Sign-in details written by npm run data:check
+data-check-logins.txt

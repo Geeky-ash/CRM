@@ -12,6 +12,7 @@
     "test": "tsx --test tests/*.test.ts",
     "smoke": "node scripts/smoke.mjs",
     "smoke:modules": "node scripts/smoke-modules.mjs",
+    "data:check": "node scripts/data-check.mjs",
     "platform": "tsx scripts/platform.ts",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
