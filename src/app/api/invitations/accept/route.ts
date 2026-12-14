@@ -19,7 +19,7 @@ const Body = z.object({
  */
 export const POST = route(async (request) => {
   const ip = clientIp(request) || 'unknown';
-  if (!rateLimit(`invite:${ip}`, 20, 15 * 60_000)) throw new HttpError(429, 'Too many attempts. Try again later.');
+  if (!(await rateLimit(`invite:${ip}`, 20, 15 * 60_000))) throw new HttpError(429, 'Too many attempts. Try again later.');
   const input = await parseBody(request, Body);
 
   const invitation = await findUsableInvitation(db, input.token);

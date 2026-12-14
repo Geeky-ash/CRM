@@ -9,7 +9,7 @@ import { hashPassword, MIN_PASSWORD_LENGTH } from '@/lib/sign-in';
 /** POST { token, password } — sets the new password and signs the person out everywhere. */
 export const POST = route(async (request) => {
   const ip = clientIp(request) || 'unknown';
-  if (!rateLimit(`reset:${ip}`, 20, 15 * 60_000)) throw new HttpError(429, 'Too many attempts. Try again later.');
+  if (!(await rateLimit(`reset:${ip}`, 20, 15 * 60_000))) throw new HttpError(429, 'Too many attempts. Try again later.');
   const input = await parseBody(request, z.object({ token: z.string().min(20).max(200), password: z.string().min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`).max(200) }));
   const reset = await findValidReset(db, input.token);
   if (!reset) throw new HttpError(400, 'This link has expired or was already used. Ask for a new one.');

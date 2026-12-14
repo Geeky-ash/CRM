@@ -54,7 +54,7 @@ Open `/signup`, pick an industry and create a company. You become its admin, on 
 
 For a single self-hosted install you can instead set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `COMPANY_NAME` and `SEED_INDUSTRY` and run `npm run db:seed`, which creates the first company only when none exists.
 
-With Docker: `docker compose up --build` (Postgres, web and worker).
+With Docker: `docker compose --profile local-db up -d --build` (Postgres, web and worker), or point `DATABASE_URL` at a managed database such as Supabase and drop the profile. HTTPS and nightly backups are one flag each; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 | Script | What it does |
 | --- | --- |

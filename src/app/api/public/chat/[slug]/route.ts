@@ -22,7 +22,7 @@ const Schema = z.object({
 export const POST = route<Ctx>(async (request, { params }) => {
   const { slug } = await params;
   const ip = clientIp(request) ?? 'unknown';
-  if (!rateLimit(`webchat:${ip}`, 20, 60_000)) throw new HttpError(429, 'You are sending messages too fast. Please wait a minute.');
+  if (!(await rateLimit(`webchat:${ip}`, 20, 60_000))) throw new HttpError(429, 'You are sending messages too fast. Please wait a minute.');
   const input = await parseBody(request, Schema);
   const org = await db.organization.findUnique({ where: { slug }, select: { id: true, name: true, currency: true, country: true, timezone: true, status: true, plan: true, enabledModules: true } });
   if (!org || org.status !== 'ACTIVE' || !isModuleEnabled(org, 'assistant') || !(await getSetting(db, org.id, 'assistant.websiteChat'))) throw new HttpError(404, 'Chat is not available.');

@@ -1,39 +1,94 @@
-# Local or single-server deployment: Postgres + web app + background worker.
-#   docker compose up --build
+# Production on one server: web app + background worker, reading settings from .env.
+#
+#   Managed database (Supabase, Neon, RDS...): set DATABASE_URL in .env, then
+#     docker compose up -d --build
+#   Database on this server instead: set POSTGRES_PASSWORD and
+#     DATABASE_URL=postgresql://postgres:<POSTGRES_PASSWORD>@db:5432/crm?schema=public
+#   in .env, then
+#     docker compose --profile local-db up -d --build
+#   Automatic HTTPS for DOMAIN (DNS must point here, ports 80/443 open): add --profile https.
+#   Nightly backups of DATABASE_URL into ./backups: add --profile backup.
+# See docs/DEPLOYMENT.md.
+
+x-app: &app
+  build: .
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    db: { condition: service_healthy, required: false }
+
 services:
+  web:
+    <<: *app
+    ports: ['${WEB_PORT:-3000}:3000']
+    volumes: [uploads:/app/uploads]
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1']
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  worker:
+    <<: *app
+    command: ['npm', 'run', 'worker']
+    environment:
+      RUN_MIGRATIONS: 'false'
+
   db:
+    profiles: [local-db]
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       POSTGRES_DB: crm
-    ports: ['5432:5432']
+    # Reachable from this server only; the app talks to it over the compose network.
+    ports: ['127.0.0.1:5432:5432']
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres']
       interval: 5s
       retries: 10
 
-  web:
-    build: .
-    env_file: .env
+  https:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/crm?schema=public
-    ports: ['3000:3000']
-    volumes: [uploads:/app/uploads]
-    depends_on:
-      db: { condition: service_healthy }
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [web]
 
-  worker:
-    build: .
-    command: ['npm', 'run', 'worker']
+  backup:
+    profiles: [backup]
+    image: postgres:17-alpine
+    restart: unless-stopped
     env_file: .env
-    environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/crm?schema=public
-      RUN_MIGRATIONS: 'false'
-    depends_on:
-      web: { condition: service_started }
+    volumes: ['./backups:/backups']
+    # Once a day: a compressed dump named by date; dumps older than BACKUP_KEEP_DAYS are deleted.
+    # pg_dump does not accept Prisma's extra URL options, so the query string is replaced.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        while true; do
+          url="$${DATABASE_URL%%\?*}"
+          case "$$DATABASE_URL" in *sslmode=require*) url="$$url?sslmode=require";; esac
+          file="/backups/crm-$$(date +%Y-%m-%d_%H%M).dump"
+          if pg_dump -Fc --no-owner --schema="$${DB_SCHEMA:-public}" -f "$$file" "$$url"; then
+            echo "backup written: $$file"
+          else
+            echo "backup FAILED"; rm -f "$$file"
+          fi
+          find /backups -name 'crm-*.dump' -mtime +"$${BACKUP_KEEP_DAYS:-14}" -delete
+          sleep 86400
+        done
 
 volumes:
   pgdata:
   uploads:
+  caddy-data:

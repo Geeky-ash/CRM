@@ -12,7 +12,7 @@ import { rateLimit } from '@/lib/rate-limit';
 export const POST = route(async (request) => {
   const ip = clientIp(request) || 'unknown';
   const { email } = await parseBody(request, z.object({ email: z.string().trim().toLowerCase().email('Enter a valid email') }));
-  if (!rateLimit(`forgot:${ip}`, 10, 15 * 60_000) || !rateLimit(`forgot:${email}`, 3, 15 * 60_000)) {
+  if (!(await rateLimit(`forgot:${ip}`, 10, 15 * 60_000)) || !(await rateLimit(`forgot:${email}`, 3, 15 * 60_000))) {
     throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
   }
   if (!mailConfigured()) return ok({ emailed: false });

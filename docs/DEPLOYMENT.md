@@ -1,6 +1,8 @@
 # Deploying the CRM
 
-Two processes share one PostgreSQL database:
+Two processes share one PostgreSQL database. **All data of every company (leads, clients,
+invoices, staff, chats, settings) is stored in that database**, separated by company. There is no
+fallback store: without `DATABASE_URL` the server refuses to start and says so.
 
 - **web**: the Next.js app (pages and API). Applies migrations on start in Docker.
 - **worker**: background jobs (follow-up reminders, overdue invoices, attendance sweep, Meta sync,
@@ -8,7 +10,9 @@ Two processes share one PostgreSQL database:
 
 ## 1. Requirements
 
-- Node.js 22 (or Docker), PostgreSQL 14+ with UTF-8 encoding
+- Node.js 22 (or Docker)
+- PostgreSQL 14+ with UTF-8 encoding: a managed service (Supabase, Neon, Amazon RDS...) or
+  Postgres on your own server (the Docker setup below can run it for you)
 - A domain with HTTPS (required by Meta/WhatsApp webhooks and for secure cookies)
 
 ## 2. Configure
@@ -17,7 +21,7 @@ Copy `.env.example` to `.env` and fill in at least:
 
 | Variable | Required | Notes |
 |---|---|---|
-| `DATABASE_URL` | yes | `postgresql://user:pass@host:5432/crm?schema=public` |
+| `DATABASE_URL` | yes | `postgresql://user:pass@host:5432/crm?schema=public`. Supabase: see 2a. |
 | `AUTH_SECRET` | yes | 32+ random characters. Changing it signs everyone out. |
 | `APP_URL` | yes | Public URL, e.g. `https://crm.example.com` (used in emails, embed code and webhooks) |
 | `SMTP_*`, `MAIL_FROM` | recommended | Invitations and "forgot password" emails. Without them, admins share links by hand. |
@@ -27,16 +31,58 @@ Copy `.env.example` to `.env` and fill in at least:
 | `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_ACCESS_TOKEN` | optional | Facebook/Instagram lead ads and campaign sync |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_BUSINESS_ACCOUNT_ID` | optional | WhatsApp inbox, automations, broadcasts |
 
-Never commit `.env`.
+Never commit `.env`. On start the server checks these values and stops with a `[config]`
+message naming anything missing or unsafe (no database, short or placeholder `AUTH_SECRET`,
+no `APP_URL` in production); it warns about plain-http `APP_URL` and missing SMTP.
+
+## 2a. Database on Supabase
+
+1. Create a project in the region nearest your users (Mumbai is `ap-south-1`).
+2. In the SQL editor, create a login and a private schema for the CRM. Tables in this schema are
+   not reachable through Supabase's public API keys:
+
+   ```sql
+   CREATE ROLE crm_app LOGIN PASSWORD '<long random password>';
+   GRANT crm_app TO postgres;
+   CREATE SCHEMA crm AUTHORIZATION crm_app;
+   REVOKE ALL ON SCHEMA crm FROM PUBLIC;
+   ALTER ROLE crm_app SET search_path = crm;
+   GRANT CONNECT, CREATE ON DATABASE postgres TO crm_app;
+   ```
+
+3. Use the **Session pooler** address from Connect → Session pooler (port 5432; it works on
+   IPv4 networks, unlike the direct address):
+
+   ```
+   DATABASE_URL="postgresql://crm_app.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres?schema=crm&sslmode=require&connection_limit=5"
+   ```
+
+   `connection_limit=5` per process keeps web + worker inside the pooler's limit; raise it on
+   paid plans.
+4. `npx prisma migrate deploy` (Docker does this on start).
+5. Plan: the Free plan pauses projects after a week without use and has no backups. Use **Pro**
+   (daily backups, point-in-time recovery as an add-on) for real customer data, and run the
+   backup service below as well so a copy lives outside Supabase.
 
 ## 3a. Run with Docker (single server)
 
 ```bash
-docker compose up -d --build
+# Managed database (Supabase etc.), automatic HTTPS and nightly backups:
+docker compose --profile https --profile backup up -d --build
+
+# Or with Postgres on this server too (set POSTGRES_PASSWORD and point DATABASE_URL at host "db"):
+docker compose --profile local-db --profile https --profile backup up -d --build
 ```
 
-Starts Postgres, `web` on port 3000 and `worker`. Put a reverse proxy (Caddy, Nginx, a load
-balancer) in front for HTTPS. Data lives in the `pgdata` volume; back it up (see below).
+- `web` (port 3000) applies migrations on start; `worker` runs background jobs. Both restart
+  automatically, and `web` has a health check on `/api/health`.
+- `--profile https` runs Caddy, which gets and renews a certificate for `DOMAIN`. Point the
+  domain's DNS at the server and open ports 80 and 443. Then set `APP_URL=https://<DOMAIN>`.
+- `--profile local-db` keeps data in the `pgdata` volume, reachable only from the server itself.
+- `--profile backup` writes a dated `pg_dump` of `DATABASE_URL` into `./backups` once a day
+  and deletes dumps older than `BACKUP_KEEP_DAYS`. Set `DB_SCHEMA=crm` for the Supabase setup.
+- The image never contains `.env` files (see `.dockerignore`); settings come from `.env` at run
+  time.
 
 ## 3b. Run without Docker
 
@@ -92,9 +138,12 @@ Port 465 uses TLS; 587 uses STARTTLS.
 
 ## 6. Backups and upgrades
 
-- Back up Postgres daily (`pg_dump -Fc`) and keep copies off the server. Uploaded files live in
-  `/app/uploads` (Docker volume `uploads`).
-- To upgrade: pull the new code, `docker compose up -d --build` (migrations apply on start). Without
+- Back up Postgres daily (`pg_dump -Fc`, or `--profile backup` above) and copy `./backups` off
+  the server (another region, a different provider). Uploaded files live in `/app/uploads` (Docker
+  volume `uploads`).
+- Restore a dump into an empty database: `pg_restore --no-owner -d "<url without ?options>" crm-<date>.dump`.
+  Test a restore once before you rely on the backups.
+- To upgrade: pull the new code and rerun the same `docker compose ... up -d --build` command (migrations apply on start). Without
   Docker: `npm ci && npx prisma migrate deploy && npm run build`, then restart web and worker.
 - Never run `prisma db push` against production; only `migrate deploy`.
 
@@ -110,8 +159,10 @@ Port 465 uses TLS; 587 uses STARTTLS.
 - Every row is scoped to its company in the data layer (`src/lib/tenant-db.ts`).
 - Cross-site writes are rejected except for webhooks and the public website-form endpoint.
 - Webhooks verify Meta's signature when `META_APP_SECRET` is set (always set it in production).
-- Public endpoints (chat, forms, login, password reset) are rate limited per IP. The limiter is
-  in memory: behind several web instances, put a shared limiter (or the proxy's) in front.
+- Public endpoints (chat, forms, login, sign-up, password reset) are rate limited per IP. The
+  counters live in the database (`RateLimit` table), so they hold across restarts and across
+  several web instances. Behind a proxy, the right-most `X-Forwarded-For` entry is used, so
+  the proxy must set it (Caddy and Nginx do).
 - `npm audit` (December 2026) reports moderate advisories only in build-time tooling: the Prisma
   CLI's dependencies and the copy of PostCSS bundled inside Next.js. Neither runs in the served
   app. Upgrade `prisma` and `next` when fixed releases land.
@@ -127,4 +178,5 @@ SMOKE_URL=http://localhost:3000 npm run smoke:modules  # every module end to end
 ```
 
 Both smoke scripts create throwaway `@example.test` companies. Sign-ups are rate limited per IP,
-so run them a few times an hour at most.
+so run them a few times an hour at most. On a test database, `DELETE FROM "RateLimit";` resets
+the counters (restarting the app no longer does).

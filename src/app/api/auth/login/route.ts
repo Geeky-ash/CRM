@@ -15,7 +15,7 @@ const Body = z.object({
 export const POST = route(async (request) => {
   const ip = clientIp(request) || 'unknown';
   const { email, password } = await parseBody(request, Body);
-  if (!rateLimit(`login:${ip}`, 20, 15 * 60_000) || !rateLimit(`login:${email}`, 8, 15 * 60_000)) {
+  if (!(await rateLimit(`login:${ip}`, 20, 15 * 60_000)) || !(await rateLimit(`login:${email}`, 8, 15 * 60_000))) {
     throw new HttpError(429, 'Too many sign-in attempts. Try again in a few minutes.');
   }
 

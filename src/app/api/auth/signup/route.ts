@@ -19,7 +19,7 @@ const Body = z.object({
 /** Self-serve sign-up: creates the company (on a trial), its owner and the industry setup. */
 export const POST = route(async (request) => {
   const ip = clientIp(request) || 'unknown';
-  if (!rateLimit(`signup:${ip}`, 5, 60 * 60_000)) throw new HttpError(429, 'Too many sign-ups from here. Try again later.');
+  if (!(await rateLimit(`signup:${ip}`, 5, 60 * 60_000))) throw new HttpError(429, 'Too many sign-ups from here. Try again later.');
   const input = await parseBody(request, Body);
 
   if (await db.user.findUnique({ where: { email: input.email } })) {

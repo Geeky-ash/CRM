@@ -13,3 +13,6 @@ npm-debug.log*
 
 # taste-skill working files (deal history, shots, browser profile)
 .taste-skill/
+
+# Database dumps written by the backup service
+backups/

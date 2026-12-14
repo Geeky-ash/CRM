@@ -50,7 +50,7 @@ export async function POST(request: Request, { params }: Ctx) {
   const { slug } = await params;
   const isForm = !(request.headers.get('content-type') ?? '').includes('application/json');
   const ip = clientIp(request) ?? 'unknown';
-  if (!rateLimit(`webform:${ip}`, 10, 10 * 60_000)) return reply(isForm, 429, { error: 'Too many submissions. Please try again later.' });
+  if (!(await rateLimit(`webform:${ip}`, 10, 10 * 60_000))) return reply(isForm, 429, { error: 'Too many submissions. Please try again later.' });
 
   let raw: Record<string, unknown>;
   try {

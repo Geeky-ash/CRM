@@ -419,6 +419,16 @@ model Job {
   @@index([status, runAt])
 }
 
+/// Request counters for login, sign-up and public-form throttling. Kept in the database so the
+/// limits survive restarts and hold when several app instances run. See src/lib/rate-limit.ts.
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
 enum NotificationType {
   INFO
   SUCCESS
