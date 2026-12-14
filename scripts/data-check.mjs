@@ -38,6 +38,10 @@ if (!['localhost', '127.0.0.1', '::1', 'db'].includes(dbHost) && process.env.DAT
 
 const db = new PrismaClient({ datasources: { db: { url: DB_URL } } });
 const run = Date.now().toString(36);
+// Addresses that receive email (invitations, portal links, password resets). On a site with email
+// switched on, set SMOKE_INBOX=you@gmail.com so they arrive as you+tag@gmail.com instead of
+// bouncing off example.test, which hurts the sender's reputation with the email provider.
+const inbox = (tag) => (process.env.SMOKE_INBOX ? process.env.SMOKE_INBOX.replace('@', `+${tag}@`) : `${tag}@example.test`);
 const pw = () => randomBytes(12).toString('base64url');
 const today = new Date().toISOString().slice(0, 10);
 const inDays = (n) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
@@ -120,8 +124,8 @@ async function checkCompany(spec) {
   const A = new Client();
   const R = new Client();
   const anon = new Client();
-  const adminEmail = `${spec.admin.split(' ')[0].toLowerCase()}-${run}@example.test`;
-  const repEmail = `${spec.rep.split(' ')[0].toLowerCase()}-${run}@example.test`;
+  const adminEmail = inbox(`${spec.admin.split(' ')[0].toLowerCase()}-${run}`);
+  const repEmail = inbox(`${spec.rep.split(' ')[0].toLowerCase()}-${run}`);
   const adminPw = pw();
   const repPw = pw();
   const ids = { name: spec.name };

@@ -35,8 +35,12 @@ class Client {
 }
 
 const run = Date.now().toString(36);
+// Addresses that receive email (invitations, portal links, password resets). On a site with email
+// switched on, set SMOKE_INBOX=you@gmail.com so they arrive as you+tag@gmail.com instead of
+// bouncing off example.test, which hurts the sender's reputation with the email provider.
+const inbox = (tag) => (process.env.SMOKE_INBOX ? process.env.SMOKE_INBOX.replace('@', `+${tag}@`) : `${tag}@example.test`);
 const A = new Client(), B = new Client(), C = new Client(), anon = new Client();
-const aEmail = `owner-a-${run}@example.test`, bEmail = `owner-b-${run}@example.test`, cEmail = `rep-${run}@example.test`;
+const aEmail = inbox(`owner-a-${run}`), bEmail = inbox(`owner-b-${run}`), cEmail = inbox(`rep-${run}`);
 const aPw = pw(), bPw = pw(), cPw = pw();
 
 // --- Sign-up ---

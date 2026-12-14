@@ -44,13 +44,17 @@ class Client {
 }
 
 const run = Date.now().toString(36);
+// Addresses that receive email (invitations, portal links, password resets). On a site with email
+// switched on, set SMOKE_INBOX=you@gmail.com so they arrive as you+tag@gmail.com instead of
+// bouncing off example.test, which hurts the sender's reputation with the email provider.
+const inbox = (tag) => (process.env.SMOKE_INBOX ? process.env.SMOKE_INBOX.replace('@', `+${tag}@`) : `${tag}@example.test`);
 const A = new Client(); // admin
 const C = new Client(); // sales rep
 const P = new Client(); // client portal login
 const anon = new Client();
-const aEmail = `admin-${run}@example.test`;
-const cEmail = `rep-${run}@example.test`;
-const pEmail = `buyer-${run}@example.test`;
+const aEmail = inbox(`admin-${run}`);
+const cEmail = inbox(`rep-${run}`);
+const pEmail = inbox(`buyer-${run}`);
 const aPw = pw();
 let cPw = pw();
 
@@ -65,7 +69,7 @@ await A.req('PATCH', '/api/org', { taxSystem: 'GST_IN', taxId: '27AAPFU0939F1ZV'
 
 r = await A.req('POST', '/api/invitations', { email: cEmail, role: 'SALES' });
 const cToken = r.json.data?.url?.split('/invite/')[1];
-check(r.status === 201 && cToken && r.json.data.emailed === false, 'sales rep invited (link shown; SMTP not set)', r.json);
+check(r.status === 201 && cToken && typeof r.json.data.emailed === 'boolean', 'sales rep invited (link returned; also emailed when email is set up)', r.json);
 r = await C.req('POST', '/api/invitations/accept', { token: cToken, name: 'Chetan Rep', password: cPw });
 check(r.status === 200 || r.status === 201, 'rep accepts the invitation', r.json);
 const team = (await A.req('GET', '/api/team')).json.data ?? [];
@@ -217,7 +221,7 @@ check(r.status === 403, 'client cannot create staff groups', r.json);
 
 // ---------- Passwords ----------
 r = await anon.req('POST', '/api/auth/forgot', { email: cEmail });
-check(r.status === 200 && r.json.data?.emailed === false, 'forgot password answers (email not set up)', r.json);
+check(r.status === 200 && typeof r.json.data?.emailed === 'boolean', 'forgot password answers', r.json);
 const newPw = pw();
 r = await C.req('POST', '/api/auth/password', { currentPassword: 'wrong-password', newPassword: newPw });
 check(r.status === 400, 'change password needs the current one', r.json);
