@@ -91,6 +91,25 @@ Vercel cannot keep `npm run worker` running, so the background jobs run through 
 - To change the secret: generate a new one (`openssl rand -hex 32`), update `CRON_SECRET` in Vercel and redeploy, then update the header on cron-job.org.
 - Messages triggered by an event (a WhatsApp thank-you after a payment, say) go out on the next call, so up to 10 minutes later. Each call wakes the Neon database, which then stays awake for 5 minutes, so every 10 minutes uses roughly 90 of the free plan's 100 compute-hours a month. If Neon warns about the limit, change the schedule to every 15 minutes (about 60).
 
+### Email (Brevo)
+
+Invitations, password resets and client-portal links are emailed through [Brevo](https://app.brevo.com) over SMTP, on its free plan (300 emails a day). The app talks plain SMTP ([src/lib/mail.ts](src/lib/mail.ts)), so switching provider only means changing these settings. Without `SMTP_HOST`, nothing is emailed and the links show on screen to share by hand.
+
+| Vercel setting (Production) | Value | Where it comes from in Brevo |
+| --- | --- | --- |
+| `SMTP_HOST` | `smtp-relay.brevo.com` | Settings → SMTP & API → SMTP |
+| `SMTP_PORT` | `587` | same page |
+| `SMTP_USER` | the SMTP **Login** (`…@smtp-brevo.com`), not your own email | same page |
+| `SMTP_PASS` | the SMTP key (starts `xsmtpsib-`), stored as *sensitive* | same page → **Generate SMTP key**, named "CRM on Vercel" |
+| `MAIL_FROM` | `CRM <verified sender address>` | Settings → Senders, domains, IPs → Senders |
+
+- The real values are never committed: a local copy lives in the git-ignored `.env.vercel.local`. After changing any of them in Vercel, redeploy so the site picks them up.
+- **The sender must be verified in Brevo**, and the Brevo account needs its phone number verified before anything is sent.
+- **Leave "Activate for SMTP keys" (IP blocking) off** in Brevo: Vercel sends from changing IP addresses, so turning it on would block every email.
+- **The sender is a Gmail address for now,** so Brevo flags its DKIM and DMARC and some emails may land in spam. For reliable delivery, buy a domain, authenticate it under Brevo → Domains, and change `MAIL_FROM` to an address on it.
+- **To replace the key** (lost or leaked): generate a new SMTP key in Brevo, update `SMTP_PASS` in Vercel, redeploy, then delete the old key in Brevo.
+- **If emails stop:** Brevo → Transactional → Logs shows each send and why one failed. Vercel's runtime logs show `[mail] send failed:` with the reason.
+
 ## How multi-company works
 
 - **One database, every business row tagged with `organizationId`.** A person (`User`) can belong to several companies through `Membership`, which holds their role there.
