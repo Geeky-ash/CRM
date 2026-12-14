@@ -53,6 +53,13 @@ export function checkEnv(env: Env): EnvReport {
   if (production && !env.SMTP_HOST) {
     warnings.push('SMTP_HOST is not set: invitations and password resets show their link on screen instead of emailing it.');
   }
+  const cronSecret = env.CRON_SECRET?.trim();
+  if (cronSecret && cronSecret.length < 32) {
+    errors.push('CRON_SECRET must be a random value of at least 32 characters (for example: openssl rand -hex 32).');
+  }
+  if (production && env.VERCEL && !cronSecret) {
+    warnings.push('CRON_SECRET is not set: on Vercel there is no worker, so reminders, overdue marking and WhatsApp automations will not run. See docs/DEPLOYMENT.md.');
+  }
   if (env.AI_PROVIDER && !['claude', 'gemini'].includes(env.AI_PROVIDER)) {
     warnings.push(`AI_PROVIDER must be "claude" or "gemini" (got "${env.AI_PROVIDER}"); the default is used.`);
   }

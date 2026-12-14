@@ -45,6 +45,13 @@ describe('checkEnv', () => {
     assert.equal(warnings.length, 3);
   });
 
+  it('checks the scheduled-jobs secret', () => {
+    assert.equal(checkEnv({ ...good, CRON_SECRET: 'short' }).errors.length, 1);
+    assert.deepEqual(checkEnv({ ...good, CRON_SECRET: 'x'.repeat(40) }).errors, []);
+    assert.equal(checkEnv({ ...good, VERCEL: '1' }).warnings.length, 1);
+    assert.deepEqual(checkEnv({ ...good, VERCEL: '1', CRON_SECRET: 'x'.repeat(40) }).warnings, []);
+  });
+
   it('allows http for a local production run', () => {
     assert.deepEqual(checkEnv({ ...good, APP_URL: 'http://localhost:3000' }).warnings, []);
   });

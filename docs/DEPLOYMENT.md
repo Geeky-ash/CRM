@@ -25,6 +25,7 @@ Copy `.env.example` to `.env` and fill in at least:
 | `MIGRATE_DATABASE_URL` | with a pooler | Direct (non-pooled) address used for migrations and backups when `DATABASE_URL` goes through a transaction pooler such as Neon's `-pooler` host. |
 | `AUTH_SECRET` | yes | 32+ random characters. Changing it signs everyone out. |
 | `APP_URL` | yes | Public URL, e.g. `https://crm.example.com` (used in emails, embed code and webhooks) |
+| `CRON_SECRET` | on Vercel | 32+ random characters. Switches on `/api/cron/jobs`, which runs background jobs on hosts without an always-on worker (see 3c). |
 | `SMTP_*`, `MAIL_FROM` | recommended | Invitations and "forgot password" emails. Without them, admins share links by hand. |
 | `ANTHROPIC_API_KEY` | optional | AI replies in website chat and WhatsApp with Claude. Without an AI key, catalogue-based replies are used. |
 | `GEMINI_API_KEY` | optional | AI replies with Gemini instead (Google AI Studio key). `GEMINI_MODEL` overrides the default `gemini-flash-latest`; `GEMINI_FALLBACK_MODEL` (default `gemini-flash-lite-latest`) answers when it is busy. |
@@ -125,6 +126,37 @@ npm run worker       # in a second service (systemd, pm2, a second container...)
 
 Run exactly **one** worker per database, or several: jobs are claimed with row locks, so extra
 workers are safe but not needed.
+
+## 3c. Run on Vercel (free link, no server)
+
+Vercel's free Hobby plan runs the web app with an `https://<project>.vercel.app` link. It is meant
+for personal, non-commercial use: fine for a demo or trial, but move to Vercel Pro or your own
+server (3a) once companies pay for the CRM. Pair it with a Neon database (2a); Neon's free plan
+lets the database sleep while nobody uses the app.
+
+1. Apply the migrations to the database once from your computer (2a, step 4). Vercel does not run them.
+2. On vercel.com, sign in with GitHub, choose **Add New → Project** and import this repository.
+   Pick a project name: it becomes the link, e.g. `my-crm` → `https://my-crm.vercel.app`.
+3. Under **Environment Variables**, add for Production:
+   - `DATABASE_URL`: the Neon **pooled** address (with `pgbouncer=true`)
+   - `AUTH_SECRET`: `openssl rand -hex 32`
+   - `APP_URL`: `https://<project>.vercel.app`
+   - `CRON_SECRET`: another `openssl rand -hex 32`
+   - optional: `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`, `AI_PROVIDER`, `SMTP_*`, `MAIL_FROM`, Meta and WhatsApp keys
+4. Click **Deploy**. Every push to `main` deploys again. Open `https://<project>.vercel.app/api/health`:
+   it should answer `{"ok":true,"database":"up"}`. Then sign up the first company (section 4).
+
+**Background jobs.** Vercel cannot keep `npm run worker` running, so the jobs it runs
+(follow-up reminders, overdue tasks and invoices, WhatsApp automations, Meta sync) run through
+`/api/cron/jobs` instead. `vercel.json` already calls it once a day, the most often the Hobby
+plan allows. For a call every 10 minutes, create a free job on a scheduler such as cron-job.org:
+
+- URL `https://<project>.vercel.app/api/cron/jobs`, method GET, every 10 minutes
+- header `Authorization: Bearer <CRON_SECRET>`
+
+Each call answers `{"ok":true,"data":{"ran":…,"failed":…,"more":…}}`. Messages triggered by an
+event (a WhatsApp thank-you after a payment, say) go out on the next call, so up to 10 minutes later.
+Every call wakes the Neon database for a few minutes; every 10-15 minutes stays within Neon's free plan.
 
 ## 4. First company
 

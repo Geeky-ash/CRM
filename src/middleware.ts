@@ -14,6 +14,7 @@ const PUBLIC_PREFIXES = [
   '/reset-password/',
   '/api/invitations/accept',
   '/api/health',
+  '/api/cron/', // checks its own secret
   '/api/webhooks/',
   '/api/public/',
   '/widget/',
