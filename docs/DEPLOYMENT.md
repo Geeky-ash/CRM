@@ -156,7 +156,7 @@ plan allows. For a call every 10 minutes, create a free job on a scheduler such 
 
 Each call answers `{"ok":true,"data":{"ran":…,"failed":…,"more":…}}`. Messages triggered by an
 event (a WhatsApp thank-you after a payment, say) go out on the next call, so up to 10 minutes later.
-Every call wakes the Neon database for a few minutes; every 10-15 minutes stays within Neon's free plan.
+Every call wakes the Neon database, which then stays awake for 5 minutes: every 10 minutes uses roughly 90 of the free plan's 100 compute-hours a month, every 15 minutes about 60.
 
 ## 4. First company
 

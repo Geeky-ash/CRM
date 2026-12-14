@@ -60,13 +60,36 @@ With Docker: `docker compose --profile local-db up -d --build` (Postgres, web an
 | --- | --- |
 | `npm run dev` | Development server |
 | `npm run build` / `start` | Production build and server |
-| `npm run worker` | Background job runner (reminders, overdue sweeps, Meta sync, WhatsApp sends). Must run in production. |
+| `npm run worker` | Background job runner (reminders, overdue sweeps, Meta sync, WhatsApp sends). Must run in production, unless a scheduler calls `/api/cron/jobs` instead (see below). |
 | `npm test` | Unit tests |
 | `npm run smoke` | End-to-end checks against a running app (`SMOKE_URL`, default `http://localhost:3000`); use a test database |
 | `npm run typecheck` | TypeScript check |
 | `npm run db:migrate` | Create a new migration after editing `schema.prisma` |
 | `npm run db:deploy` | Apply migrations |
 | `npm run db:seed` | Optional first company for self-hosting |
+| `npm run data:check` | Creates test companies and checks every section stores its data under the right company (local test database only) |
+
+## Live deployment
+
+The app runs on Vercel at **https://geeky-ash-crm.vercel.app**, with its data in a Neon Postgres database in Singapore. The Vercel functions run in Singapore too (`sin1`), next to the database. Every push to `main` deploys again. Setup steps: [docs/DEPLOYMENT.md, section 3c](docs/DEPLOYMENT.md).
+
+### Background jobs (cron job)
+
+Vercel cannot keep `npm run worker` running, so the background jobs run through `/api/cron/jobs` on a schedule instead. Each call runs whatever is due: follow-up reminders, overdue tasks and invoices, WhatsApp automation messages and Meta ad sync.
+
+| | |
+| --- | --- |
+| Scheduler | [cron-job.org](https://console.cron-job.org) job "CRM background jobs" |
+| URL | `https://geeky-ash-crm.vercel.app/api/cron/jobs` (GET) |
+| Schedule | Every 10 minutes |
+| Header | `Authorization: Bearer <CRON_SECRET>` |
+| Backstop | `vercel.json` also calls it once a day (the most the Vercel Hobby plan allows) |
+
+- `CRON_SECRET` is set in the Vercel project (Production) and must match the header exactly. It is never committed: a local copy lives in the git-ignored `.env.vercel.local`. Without `CRON_SECRET` the endpoint is switched off.
+- A good call answers `200` with `{"ok":true,"data":{"ran":…,"failed":…,"more":…}}`. A `401` means the header does not match the secret (check the space after `Bearer` and that no quotes were copied); a `503` means `CRON_SECRET` is missing in Vercel.
+- Run results show under **Last Events** on the cron-job.org dashboard, which also emails on repeated failures.
+- To change the secret: generate a new one (`openssl rand -hex 32`), update `CRON_SECRET` in Vercel and redeploy, then update the header on cron-job.org.
+- Messages triggered by an event (a WhatsApp thank-you after a payment, say) go out on the next call, so up to 10 minutes later. Each call wakes the Neon database, which then stays awake for 5 minutes, so every 10 minutes uses roughly 90 of the free plan's 100 compute-hours a month. If Neon warns about the limit, change the schedule to every 15 minutes (about 60).
 
 ## How multi-company works
 
