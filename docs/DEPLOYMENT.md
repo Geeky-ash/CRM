@@ -21,7 +21,8 @@ Copy `.env.example` to `.env` and fill in at least:
 
 | Variable | Required | Notes |
 |---|---|---|
-| `DATABASE_URL` | yes | `postgresql://user:pass@host:5432/crm?schema=public`. Supabase: see 2a. |
+| `DATABASE_URL` | yes | `postgresql://user:pass@host:5432/crm?schema=public`. Neon: see 2a; Supabase: 2b. |
+| `MIGRATE_DATABASE_URL` | with a pooler | Direct (non-pooled) address used for migrations and backups when `DATABASE_URL` goes through a transaction pooler such as Neon's `-pooler` host. |
 | `AUTH_SECRET` | yes | 32+ random characters. Changing it signs everyone out. |
 | `APP_URL` | yes | Public URL, e.g. `https://crm.example.com` (used in emails, embed code and webhooks) |
 | `SMTP_*`, `MAIL_FROM` | recommended | Invitations and "forgot password" emails. Without them, admins share links by hand. |
@@ -35,7 +36,35 @@ Never commit `.env`. On start the server checks these values and stops with a `[
 message naming anything missing or unsafe (no database, short or placeholder `AUTH_SECRET`,
 no `APP_URL` in production); it warns about plain-http `APP_URL` and missing SMTP.
 
-## 2a. Database on Supabase
+## 2a. Database on Neon
+
+1. Create a project in the region nearest your users (`aws-ap-southeast-1`, Singapore, for India),
+   with a database `crm` and a role `crm_app`:
+
+   ```bash
+   neon projects create --name crm --region-id aws-ap-southeast-1 --database crm --role crm_app
+   ```
+
+2. Copy two addresses from the project's Connect dialog (or `neon connection-string`):
+
+   ```
+   # App traffic through Neon's pooler (host contains -pooler):
+   DATABASE_URL="postgresql://crm_app:<password>@<endpoint>-pooler.<region>.aws.neon.tech/crm?sslmode=require&pgbouncer=true&connect_timeout=15&connection_limit=5"
+   # Migrations and backups, direct to Postgres:
+   MIGRATE_DATABASE_URL="postgresql://crm_app:<password>@<endpoint>.<region>.aws.neon.tech/crm?sslmode=require&connect_timeout=15"
+   ```
+
+   `pgbouncer=true` tells Prisma it is behind a transaction pooler; `connect_timeout=15` covers
+   the moment a suspended compute takes to wake up.
+3. Apply migrations over the direct address (Docker does this on start using
+   `MIGRATE_DATABASE_URL`): `DATABASE_URL="$MIGRATE_DATABASE_URL" npx prisma migrate deploy`.
+4. Plan: the Free plan includes 100 compute-hours per project per month (400 hours at 0.25 CU).
+   The worker checks for jobs every few seconds, so the compute never scales to zero and needs
+   about 180 hours a month: use the **Launch** plan (usage-based, no monthly minimum) for
+   production. Neon keeps history for point-in-time restore; run the backup service below as
+   well so a copy lives outside Neon.
+
+## 2b. Database on Supabase
 
 1. Create a project in the region nearest your users (Mumbai is `ap-south-1`).
 2. In the SQL editor, create a login and a private schema for the CRM. Tables in this schema are
@@ -67,7 +96,7 @@ no `APP_URL` in production); it warns about plain-http `APP_URL` and missing SMT
 ## 3a. Run with Docker (single server)
 
 ```bash
-# Managed database (Supabase etc.), automatic HTTPS and nightly backups:
+# Managed database (Neon, Supabase...), automatic HTTPS and nightly backups:
 docker compose --profile https --profile backup up -d --build
 
 # Or with Postgres on this server too (set POSTGRES_PASSWORD and point DATABASE_URL at host "db"):

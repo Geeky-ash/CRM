@@ -65,19 +65,22 @@ services:
 
   backup:
     profiles: [backup]
-    image: postgres:17-alpine
+    # pg_dump must be at least the server's major version (Neon runs Postgres 18).
+    image: postgres:18-alpine
     restart: unless-stopped
     env_file: .env
     volumes: ['./backups:/backups']
     # Once a day: a compressed dump named by date; dumps older than BACKUP_KEEP_DAYS are deleted.
+    # Uses the direct address (MIGRATE_DATABASE_URL) when set, since a pooler can break pg_dump.
     # pg_dump does not accept Prisma's extra URL options, so the query string is replaced.
     entrypoint:
       - sh
       - -c
       - |
         while true; do
-          url="$${DATABASE_URL%%\?*}"
-          case "$$DATABASE_URL" in *sslmode=require*) url="$$url?sslmode=require";; esac
+          src="$${MIGRATE_DATABASE_URL:-$$DATABASE_URL}"
+          url="$${src%%\?*}"
+          case "$$src" in *sslmode=require*) url="$$url?sslmode=require";; esac
           file="/backups/crm-$$(date +%Y-%m-%d_%H%M).dump"
           if pg_dump -Fc --no-owner --schema="$${DB_SCHEMA:-public}" -f "$$file" "$$url"; then
             echo "backup written: $$file"
