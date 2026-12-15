@@ -40,6 +40,8 @@ Also: global search (`Ctrl/⌘ K`), notification centre, password reset by email
 
 **[Watch the video guide](docs/video/webdose-crm-guide.mp4)** (11 min, 1080p, captioned, no sound). On GitHub, open the file and choose *View raw* or *Download* to play it.
 
+**[Watch it with Hindi narration](docs/video/webdose-crm-guide-hindi.mp4)** (11 min, 1080p, captioned, Hinglish voice-over). The same video, with each step explained in Hindi as its caption appears.
+
 It follows one customer of a web agency, Neha from a bakery in Pune, through 21 steps:
 
 1. **The ad and the lead form:** she sees the agency's ad on Instagram and fills in the instant form.
