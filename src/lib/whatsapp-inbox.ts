@@ -40,7 +40,12 @@ export async function handleInbound(organizationId: string, msg: { from: string;
 
   const recent = await db.whatsAppMessage.findMany({ where: { leadId: lead.id }, orderBy: { createdAt: 'desc' }, take: 20 });
   const history: Turn[] = recent.reverse().map((m) => ({ role: m.direction === 'IN' ? 'visitor' : m.sentById ? 'agent' : 'assistant', text: m.body, at: m.createdAt.toISOString() }));
-  const reply = await assistantReply(db, org, history, 'whatsapp');
+  // The chat comes from their WhatsApp number, so the assistant must not ask for it.
+  const reply = await assistantReply(db, org, history, 'whatsapp', {
+    name: /^Visitor \d{4}$/.test(lead.name) ? undefined : lead.name,
+    phone: lead.phone || `+${msg.from}`,
+    email: lead.email || undefined,
+  });
   const sent = await sendWhatsApp(msg.phoneNumberId, msg.from, reply.text);
   await db.whatsAppMessage.create({
     data: { organizationId: org.id, leadId: lead.id, direction: 'OUT', body: reply.text, waMessageId: sent.ok ? sent.id || null : null, status: sent.ok ? 'sent' : 'failed', error: sent.ok ? null : sent.error },

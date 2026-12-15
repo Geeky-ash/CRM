@@ -78,10 +78,26 @@ async function catalogue(db: Db, org: AssistantOrg) {
   }));
 }
 
-export async function assistantReply(db: Db, org: AssistantOrg, history: Turn[], channel: 'website' | 'whatsapp'): Promise<Reply> {
+/** Contact details the CRM already holds for this person, such as the WhatsApp number a message came from. */
+export interface KnownContact {
+  name?: string;
+  phone?: string;
+  email?: string;
+}
+
+type Contact = ReturnType<typeof extractContact>;
+
+export async function assistantReply(
+  db: Db,
+  org: AssistantOrg,
+  history: Turn[],
+  channel: 'website' | 'whatsapp',
+  known: KnownContact = {}
+): Promise<Reply> {
   const packages = await catalogue(db, org);
   const instructions = String(await getSetting(db, org.id, 'assistant.instructions'));
-  const contact = extractContact(history);
+  const typed = extractContact(history);
+  const contact: Contact = { name: known.name || typed.name, phone: known.phone || typed.phone, email: known.email || typed.email };
   const provider = aiProvider();
   if (provider) {
     try {
@@ -94,7 +110,7 @@ export async function assistantReply(db: Db, org: AssistantOrg, history: Turn[],
       console.error(`[assistant] ${AI_LABEL[provider]} call failed, using rules:`, e instanceof Error ? e.message : e);
     }
   }
-  return ruleReply(packages, history, contact);
+  return ruleReply(packages, history, contact, typed);
 }
 
 function systemPrompt(
@@ -102,16 +118,19 @@ function systemPrompt(
   packages: Awaited<ReturnType<typeof catalogue>>,
   instructions: string,
   channel: 'website' | 'whatsapp',
-  contact: ReturnType<typeof extractContact>
+  contact: Contact
 ): string {
+  const onFile = [contact.name && `name: ${contact.name}`, contact.phone && `phone: ${contact.phone}`, contact.email && `email: ${contact.email}`].filter(Boolean).join(', ');
   return [
     `You are the sales assistant for ${org.name}, chatting with a prospective customer on ${channel === 'whatsapp' ? 'WhatsApp' : "the company's website"}.`,
     'Answer questions about the services, prices and timelines below. Use only these facts; if something is not covered, say a team member will confirm it.',
     'Describe each feature exactly as listed and never stretch it (for example, "hosting setup" does not mean hosting is free or included).',
     'Keep replies short and friendly: two to four sentences. Write plain text without markdown, headings or bullet symbols.',
     contact.phone || contact.email
-      ? 'The visitor has already shared contact details; do not ask for them again.'
-      : 'When the visitor shows interest, ask for their name and phone number (or email) so the team can follow up.',
+      ? `The team already has this visitor's contact details (${onFile}). Never ask for their name, phone number or email; if they want a call or a follow-up, say the team will reach them on these details.`
+      : contact.name
+        ? `The visitor's name is ${contact.name}. When they show interest, ask for their phone number (or email) so the team can follow up.`
+        : 'When the visitor shows interest, ask for their name and phone number (or email) so the team can follow up.',
     `If the visitor asks to talk to a person, wants a call, is upset, or asks something you cannot answer from these facts, tell them a team member will reach out soon and end your reply with ${HANDOFF}.`,
     'Never invent discounts, guarantees or deadlines.',
     '',
@@ -214,13 +233,13 @@ async function geminiCall(model: string, system: string, turns: ChatTurn[]): Pro
   return text;
 }
 
-function ruleReply(packages: Awaited<ReturnType<typeof catalogue>>, history: Turn[], contact: ReturnType<typeof extractContact>): Reply {
+function ruleReply(packages: Awaited<ReturnType<typeof catalogue>>, history: Turn[], contact: Contact, typed: Contact): Reply {
   const last = [...history].reverse().find((t) => t.role === 'visitor')?.text.toLowerCase() ?? '';
   const ask = contact.phone || contact.email ? '' : ' Share your name and phone number and our team will get back to you.';
   if (/\b(human|person|agent|call me|talk to|speak to|manager|complaint)\b/.test(last)) {
     return { text: `Sure. A member of our team will reach out to you soon.${ask}`, needsHuman: true, source: 'rules' };
   }
-  if ((contact.phone || contact.email) && /\d{6,}|@/.test(last)) {
+  if ((typed.phone || typed.email) && /\d{6,}|@/.test(last)) {
     return { text: `Thank you${contact.name ? `, ${contact.name}` : ''}! Our team will contact you shortly. Anything else you would like to know meanwhile?`, needsHuman: false, source: 'rules' };
   }
   if (!packages.length) return { text: `Thanks for reaching out! Tell us what you are looking for and our team will help.${ask}`, needsHuman: !ask, source: 'rules' };
