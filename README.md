@@ -34,6 +34,25 @@ After sign-up, a company can change all of this in **Settings**: rename records,
 
 Also: global search (`Ctrl/⌘ K`), notification centre, password reset by email, per-company branding and wording. How it compares with HubSpot, Zoho, Salesforce, Pipedrive, Freshsales and LeadSquared: [docs/COMPARISON.md](docs/COMPARISON.md). Deployment and integration set-up: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). New to the app? Start with the step-by-step [Getting started guide](docs/GETTING_STARTED.md). Day-to-day administration: [docs/ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md).
 
+## Video guide
+
+[![Video guide: from an Instagram ad to a paid, delivered project](docs/video/cover.jpg)](docs/video/webdose-crm-guide.mp4)
+
+**[Watch the video guide](docs/video/webdose-crm-guide.mp4)** (11 min, 1080p, captioned, no sound). On GitHub, open the file and choose *View raw* or *Download* to play it.
+
+It follows one customer of a web agency, Neha from a bakery in Pune, through 21 steps:
+
+1. **The ad and the lead form:** she sees the agency's ad on Instagram and fills in the instant form.
+2. **How the lead reaches the CRM:** the Meta webhook creates the lead, gives it to the sales rep with the lightest load and notifies her.
+3. **WhatsApp, the AI assistant and the inbox:** an automatic welcome message, the AI answering her question from the service catalogue, then the rep taking over the chat.
+4. **Calls, follow-ups and the pipeline:** call notes, stages, lead quality and deal value, a follow-up and its reminders.
+5. **Quotation and winning the deal:** a GST quotation, "Proposal sent", her yes, and conversion to a client.
+6. **Client, project and milestones:** the project and its billing milestones, created with the conversion.
+7. **GST invoice and UPI payment:** the invoice on WhatsApp, the payment recorded with its UPI reference, a thank-you message.
+8. **Client portal and the owner's view:** she approves the delivered work in her portal; the owner sees what the ad campaign produced.
+
+The CRM screens are recordings of this app with sample data. The Instagram, phone and diagram scenes are illustrations of what happens outside the CRM.
+
 ## Stack
 
 Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · PostgreSQL · Prisma 6 · Zod · jose (sessions) · bcrypt · Nodemailer (SMTP) · Claude or Gemini (AI replies) · Meta Graph / WhatsApp Cloud API.
