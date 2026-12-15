@@ -110,6 +110,34 @@ Invitations, password resets and client-portal links are emailed through [Brevo]
 - **To replace the key** (lost or leaked): generate a new SMTP key in Brevo, update `SMTP_PASS` in Vercel, redeploy, then delete the old key in Brevo.
 - **If emails stop:** Brevo → Transactional → Logs shows each send and why one failed. Vercel's runtime logs show `[mail] send failed:` with the reason.
 
+### WhatsApp (Meta Cloud API)
+
+Automations ("when X happens, send template Y"), broadcasts and one-click sends go out through the WhatsApp Cloud API from a Meta app. Messages are queued as `whatsapp.send` jobs and sent by the cron job above, so they leave within about 10 minutes. Without `WHATSAPP_ACCESS_TOKEN`, messages are only logged, marked failed.
+
+**What's set up**
+
+| | |
+| --- | --- |
+| Meta app | "Webdose CRM" at [developers.facebook.com](https://developers.facebook.com/apps), type Business, in the **WebDose** business portfolio |
+| Number | Meta's free test number `+1 555 645 5211` (Phone Number ID `1448124175060133`). It can message only the up-to-5 recipients verified under WhatsApp → Step 1. Try it out |
+| Token | System user **webdose-crm-api** (Business settings → Users → System users), assigned the app and the WhatsApp account with full control. Token never expires; permissions `whatsapp_business_messaging`, `whatsapp_business_management` |
+| Webhook | `https://geeky-ash-crm.vercel.app/api/webhooks/whatsapp`, field `messages`, so replies and delivery receipts reach the CRM. Set in the app under Webhooks, product **Whatsapp Business Account**. The WhatsApp account must also be linked to the app (`POST /<WABA id>/subscribed_apps` with the token); the dashboard doesn't do this, and without it Meta sends nothing |
+
+| Vercel setting (Production) | Value |
+| --- | --- |
+| `WHATSAPP_ACCESS_TOKEN` | the system user's token, stored as *sensitive* |
+| `WHATSAPP_BUSINESS_ACCOUNT_ID` | `1185392170911197` (lets admins import approved templates) |
+| `META_APP_SECRET` | App settings → Basic → App secret, stored as *sensitive*; webhooks without a valid signature are refused |
+| `META_VERIFY_TOKEN` | a random string we made up; the same value is entered as the webhook's "Verify token" in Meta |
+
+In the CRM, each company enters its own **Phone Number ID** under **AI Assistant → Setup**; one number can belong to only one company. Real values live in the git-ignored `.env.vercel.local`, never in the repository.
+
+- **Templates must be approved by Meta first.** Create them in WhatsApp Manager (or import approved ones in the CRM), then pick them in automations. Business-started messages can only use approved templates; free text works only within 24 hours of the customer's last message.
+- **Moving to your real number:** in the app, WhatsApp → Step 2. Production setup: add a number that isn't on the WhatsApp app, verify it by SMS, and add a payment method. Then put the new Phone Number ID into AI Assistant → Setup. Business verification (Step 3) raises the daily limit beyond about 250 customers.
+- **Costs:** the test number is free. A real number is billed by Meta per message, by type (marketing, utility, authentication); replies within 24 hours of a customer's message are free.
+- **To replace the token** (lost or leaked): System users → webdose-crm-api → Revoke tokens, generate a new one, update `WHATSAPP_ACCESS_TOKEN` in Vercel and redeploy.
+- **If messages fail:** AI Assistant → Automation lists each message with Meta's error. The usual causes are a recipient not on the test list, a template name or language that doesn't match Meta's exactly, or an expired token.
+
 ## How multi-company works
 
 - **One database, every business row tagged with `organizationId`.** A person (`User`) can belong to several companies through `Membership`, which holds their role there.
